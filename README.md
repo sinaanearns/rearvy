@@ -1,8 +1,25 @@
 ![Rearvy AI — open source chat, voice and task automation for web, desktop and Android](docs/images/rearvy.png)
 
-[Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Screenshots](#screenshots) · [Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 **Rearvy AI** lets you type a request, talk to Maria, or give a recurring job to an AI assistant. In Rearvy, these assistants are called **Employees**. Each can have its own role and instructions.
+
+## Screenshots
+
+The same chat in **Rearvy v0.1.53** on Windows and Android. Ask Rearvy to split SGD 215 among four people and it gives you **SGD 53.75 each**. Choose **Save PDF** to export the reply.
+
+<table>
+  <tr>
+    <th width="77%">Windows desktop</th>
+    <th width="23%">Android</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/images/windows-chat.png"><img src="docs/images/windows-chat.png" width="100%" alt="Windows chat showing the bill split and the open tools menu with Employees, Computer research, Make PDF and Trading"></a></td>
+    <td valign="top"><a href="docs/images/android-chat.png"><img src="docs/images/android-chat.png" width="100%" alt="Android chat with Maria showing the same bill split, Save PDF buttons and voice controls"></a></td>
+  </tr>
+</table>
+
+Select either screenshot to enlarge it. On desktop, the **+** menu shown above is where you can choose an Employee for your next message.
 
 ## From a request to a PDF
 
