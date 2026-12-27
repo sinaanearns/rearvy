@@ -1,41 +1,100 @@
-# Rearvy AI
+![Rearvy AI — open source chat, voice and task automation for web, desktop and Android](docs/images/rearvy.png)
 
-Rearvy combines chat, Maria voice assistance, connected apps and task automation across web, desktop and Android. This source release is based on v0.1.53. Employees and computer control features are included under the same [MIT license](LICENSE) as the rest of the Rearvy code.
+[Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-## Run the web app
+**Rearvy AI** lets you type a request, talk to Maria, or give a recurring job to an AI assistant. In Rearvy, these assistants are called **Employees**. Each can have its own role and instructions.
 
-Use Node.js 24 and npm. From the repository root, run the following commands.
+## From a request to a PDF
+
+Imagine you need a one-page launch brief. In hosted chat on desktop or Android, create an editor named Maya, ask for a draft, then review it before saving.
+
+![First give Maya a role, then ask for a launch brief, then review the reply and choose Save PDF.](docs/images/workflow.png)
+
+Send these messages **one at a time** in hosted chat.
+
+```text
+/hire Maya | Editor | Write in plain English. Keep it under 150 words.
+```
+
+```text
+@Maya: /pdf Draft a launch brief for our Friday beta. Invite 20 testers to try voice chat and report one issue each.
+```
+
+Choose **Save PDF** under Maya’s reply. On desktop, select a PDF destination in the print dialog. On Android, choose where to save the file.
+
+> [!NOTE]
+> This example requires the [hosted chat worker](infra/chat-worker). The local web app uses its own tools. The desktop **Employees** tab also has a separate roster. See [Chat tools](docs/CHAT_TOOLS.md) for more examples.
+
+## Quick start
+
+### 1. Install the web app
+
+Use **Node.js 24** and **npm**. From the repository root, run these commands.
 
 ```sh
 npm ci --prefix website
 cd website
+```
+
+### 2. Set up your environment
+
+If you already have `website/.env.local`, skip the copy step. Otherwise, run this command inside `website`.
+
+```sh
 node -e "require('node:fs').copyFileSync('.env.example', '.env.local', 1)"
+```
+
+Fill in the `NEXT_PUBLIC_FIREBASE_*` fields in `.env.local` with your Firebase web app settings for sign-in and storage. Add credentials for the integrations you plan to use. Keep service accounts and private model keys on the server.
+
+### 3. Start the development server
+
+```sh
 npm run dev
 ```
 
-Open http://localhost:3000. The copy command protects existing local settings. Configure your own Firebase web app in `website/.env.local` using the `NEXT_PUBLIC_FIREBASE_*` fields for authentication and storage. Set provider credentials for the integrations you use. Keep service accounts and model keys on the server.
+Open [localhost:3000](http://localhost:3000) in your browser.
 
-## Explore the source
+## Desktop and Android
 
-| Component | Entry point |
+| Platform | How to get started |
 | --- | --- |
-| Web UI and server routes | [website/src](website/src) |
-| Electron and browser relay | [desktop-app](desktop-app) |
-| Android and Maria | [Android setup](android-app/README.md) |
-| Hosted employee tools and workflow execution | [Chat worker](infra/chat-worker) |
-| Desktop automation | [Agent S setup](docs/agent-s-computer-use.md) |
-| MCP integration | [MCP server](mcp-server) |
-| Training and evaluation | [Training guide](training/README.md) |
+| **Desktop** | From the repository root, run `npm run install:all`, then `npm run dev:both`. |
+| **Android** | Replace the `FirebaseDefaults` placeholders in [RearvyConfig.kt](android-app/app/src/main/java/com/rearvy/android/data/config/RearvyConfig.kt) with your app registration. Follow the [Android setup guide](android-app/README.md). |
+| **Browser relay** | Run `node scripts/stage-browser-extension.mjs` from the repository root. |
+
+To fetch the optional desktop agent, run `git submodule update --init agent-desktop`.
+
+## Source map
+
+| I want to work on… | Start here |
+| --- | --- |
+| Web interface and server routes | [website/src](website/src) |
+| Electron and the browser relay | [desktop-app](desktop-app) |
+| Android and Maria | [android-app](android-app) |
+| Hosted Employees and task execution | [Chat worker](infra/chat-worker) |
+| Computer control | [Agent S setup](docs/agent-s-computer-use.md) |
+| MCP integrations | [MCP server](mcp-server) |
+| Model training and evaluation | [Training guide](training/README.md) |
 | Developer API | [API reference](docs/REARVY_PUBLIC_API.md) |
 
-For desktop development, run `npm run install:all` and `npm run dev:both` from the root. To fetch the optional upstream desktop agent, run `git submodule update --init agent-desktop`. Android builds use Firebase placeholders in `FirebaseDefaults` in [RearvyConfig.kt](android-app/app/src/main/java/com/rearvy/android/data/config/RearvyConfig.kt). Replace those with your app registration.
+## Self-hosting
 
-## Running your own instance
+> [!IMPORTANT]
+> The clients still point to some hosted Rearvy services, downloads and update feeds. Review these endpoints before connecting real accounts. Use a test account for browser and device automation.
 
-The clients still reference hosted Rearvy services, downloads and update feeds. Review endpoints before connecting real accounts. For independent hosting, configure your own worker, Firebase project, OAuth redirects, email recipients and update feeds. Use a separate test account for browser and device automation.
+For an independent deployment, configure your own chat worker, Firebase project, OAuth redirects, email recipients and update feeds.
 
-The separate Glims application is optional. Set `GLIMS_WEB_ORIGIN` or `GLIMS_WEB_SOURCE` to integrate it. This source distribution omits production credentials, signing keys, private history, promotional audio and video, packaged downloads and deployment workflows. Build the browser relay with `node scripts/stage-browser-extension.mjs`. Set `NEXT_PUBLIC_REARVY_FILM_URL` and `NEXT_PUBLIC_REARVY_WELCOME_AUDIO_URL` to supply your own optional media. Model weights and access to third-party services are separate.
+<details>
+<summary>Optional integrations, media and release contents</summary>
 
-## Contribute
+- **Glims** is a separate app. Set `GLIMS_WEB_ORIGIN` or `GLIMS_WEB_SOURCE` to integrate it.
+- **Media** can be supplied through `NEXT_PUBLIC_REARVY_FILM_URL` and `NEXT_PUBLIC_REARVY_WELCOME_AUDIO_URL`.
+- **Source release v0.1.53** excludes production credentials, signing keys, private history, promotional media, packaged downloads and deployment workflows. Model weights and access to third-party services are separate.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for checks and [SECURITY.md](SECURITY.md) for private reporting. The [MIT license](LICENSE) permits commercial use. Retain the license and copyright notice when redistributing the software. Third-party material keeps its own licenses. See [NOTICE](NOTICE).
+</details>
+
+## Contributing and licensing
+
+Start with the [contribution guide](CONTRIBUTING.md). Report security issues privately using the [security policy](SECURITY.md).
+
+Rearvy code, including Employees and computer control, is available under the [MIT license](LICENSE). Commercial use is welcome. Keep the copyright and license notices when redistributing the software. Third-party components retain [their own licenses](NOTICE).
