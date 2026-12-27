@@ -21,6 +21,32 @@ The same chat in **Rearvy v0.1.53** on Windows and Android. Ask Rearvy to split 
 
 Select either screenshot to enlarge it. On desktop, the **+** menu shown above is where you can choose an Employee for your next message.
 
+### Computer control on Windows
+
+Open **Computer** in the right panel to see the Windows virtual machine running inside Rearvy. Click the live screen to use the mouse and keyboard, or describe a task in **Tell the computer what to do**. The screenshot shows manual control. **Teach a task** lets you demonstrate a sequence of steps.
+
+[![Rearvy desktop with a live Windows 11 virtual machine beside chat. The Computer panel shows You have control, Release control, Teach a task and the task input.](docs/images/windows-computer.png)](docs/images/windows-computer.png)
+
+### Employees and Maria voice on Android
+
+<table>
+  <tr>
+    <th width="33%">Employees</th>
+    <th width="34%">Completed work</th>
+    <th width="33%">Maria voice</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/images/android-employees.png"><img src="docs/images/android-employees.png" width="100%" alt="Employees roster with an Analyst, a Message button and an option to add an employee"></a></td>
+    <td valign="top"><a href="docs/images/android-runs.png"><img src="docs/images/android-runs.png" width="100%" alt="Completed run comparing two indoor skydiving dates and recommending the option that fits the group budget"></a></td>
+    <td valign="top"><a href="docs/images/android-maria.png"><img src="docs/images/android-maria.png" width="100%" alt="Maria in a voice session with Listening displayed under her name and a red hang-up button"></a></td>
+  </tr>
+  <tr>
+    <td valign="top">Open <strong>Roster</strong> to add an employee or message an existing one.</td>
+    <td valign="top">Open <strong>Runs</strong> to review the task and its result. Here, booking ahead keeps a group outing within budget.</td>
+    <td valign="top">Tap the phone icon in chat to talk to Maria. <strong>Listening</strong> means you can speak. Tap the red phone to end the call.</td>
+  </tr>
+</table>
+
 ## From a request to a PDF
 
 Imagine you need a one-page launch brief. In hosted chat on desktop or Android, create an editor named Maya, ask for a draft, then review it before saving.
