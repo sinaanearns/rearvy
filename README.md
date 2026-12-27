@@ -16,12 +16,17 @@
       <blockquote>Screen task open Clock then tap Timer in Clock then open Settings</blockquote>
       <p>Watch the purple Maria orb at the top of the phone. After this single typed request, Maria switches from Stopwatch to Timer, opens Settings and confirms all three steps. No further taps were needed.</p>
       <p>Recorded on the Android v0.1.51 development build with <strong>Rearvy screen tasks</strong> enabled in Accessibility. The <a href="android-app/app/src/release/AndroidManifest.xml">Play release</a> excludes this service.</p>
-      <h4>Zoom meeting detection on Windows</h4>
-      <a href="docs/images/zoom-detection.gif"><img src="docs/images/zoom-detection.gif" width="100%" alt="Rearvy detects a Zoom test meeting and offers to start its notetaker."></a>
-      <p>In a live Zoom test meeting, Rearvy’s desktop detector opens the <strong>Start Notetaker</strong> prompt. This clip shows the fallback prompt in an isolated run of the <a href="docs/MEETING_NOTETAKER.md">meeting module</a>. Transcription stays off.</p>
     </td>
   </tr>
 </table>
+
+#### Maria (Rearvy) on Calls
+
+In **Rearvy Desktop → Meetings**, choose how Maria should help. This recording shows the setup for a sample Zoom call. Watch the meeting link become optional when **Silent** is selected.
+
+[![Rearvy’s Maria on Calls panel switches from Both to On Call, enters a sample meeting title, selects Silent and returns to Both.](docs/images/maria-on-calls.gif)](docs/images/maria-on-calls.gif)
+
+**On Call** adds Maria as a visible participant. **Silent** keeps assistance private. **Both** combines the two. To have Maria join a live call, [configure a meeting bot provider](docs/MEETING_NOTETAKER.md#provider-configuration) first.
 
 ### Employees and computer control
 
