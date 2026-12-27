@@ -6,13 +6,26 @@
 
 ## Demos
 
-These silent recordings show Rearvy v0.1.53 on Android and Windows. Select a GIF to enlarge it, or [skip to still screenshots](#screenshots).
+### Maria at work
 
-### Maria voice
+<table>
+  <tr>
+    <td width="35%" valign="top"><a href="docs/images/maria-phone.gif"><img src="docs/images/maria-phone.gif" width="100%" alt="Maria opens Clock, selects Timer, then opens Android Settings. A message confirms all three steps completed."></a></td>
+    <td width="65%" valign="top">
+      <h4>One request, three Android actions</h4>
+      <blockquote>Screen task open Clock then tap Timer in Clock then open Settings</blockquote>
+      <p>Watch the purple Maria orb at the top of the phone. After this single typed request, Maria switches from Stopwatch to Timer, opens Settings and confirms all three steps. No further taps were needed.</p>
+      <p>Recorded on the Android v0.1.51 development build with <strong>Rearvy screen tasks</strong> enabled in Accessibility. The <a href="android-app/app/src/release/AndroidManifest.xml">Play release</a> excludes this service.</p>
+      <h4>Zoom meeting detection on Windows</h4>
+      <a href="docs/images/zoom-detection.gif"><img src="docs/images/zoom-detection.gif" width="100%" alt="Rearvy detects a Zoom test meeting and offers to start its notetaker."></a>
+      <p>In a live Zoom test meeting, Rearvy’s desktop detector opens the <strong>Start Notetaker</strong> prompt. This clip shows the fallback prompt in an isolated run of the <a href="docs/MEETING_NOTETAKER.md">meeting module</a>. Transcription stays off.</p>
+    </td>
+  </tr>
+</table>
 
-Tap the phone icon to start a voice session. Watch Maria switch to **Listening**, then tap the red phone to hang up.
+### Employees and computer control
 
-[![Android chat switching from idle to Listening and back as a Maria voice session starts and ends](docs/images/maria-voice.gif)](docs/images/maria-voice.gif)
+Select a GIF to enlarge it, or [skip to still screenshots](#screenshots).
 
 <table>
   <tr>
@@ -52,23 +65,23 @@ Open **Computer** in the right panel to see the Windows virtual machine running 
 
 [![Rearvy desktop with a live Windows 11 virtual machine beside chat. The Computer panel shows You have control, Release control, Teach a task and the task input.](docs/images/windows-computer.png)](docs/images/windows-computer.png)
 
-### Employees and Maria voice on Android
+### Employees and Maria on Android
 
 <table>
   <tr>
     <th width="33%">Employees</th>
     <th width="34%">Completed work</th>
-    <th width="33%">Maria voice</th>
+    <th width="33%">Maria in Clock</th>
   </tr>
   <tr>
     <td valign="top"><a href="docs/images/android-employees.png"><img src="docs/images/android-employees.png" width="100%" alt="Employees roster with an Analyst, a Message button and an option to add an employee"></a></td>
     <td valign="top"><a href="docs/images/android-runs.png"><img src="docs/images/android-runs.png" width="100%" alt="Completed run comparing two indoor skydiving dates and recommending the option that fits the group budget"></a></td>
-    <td valign="top"><a href="docs/images/android-maria.png"><img src="docs/images/android-maria.png" width="100%" alt="Maria in a voice session with Listening displayed under her name and a red hang-up button"></a></td>
+    <td valign="top"><a href="docs/images/maria-stopwatch.png"><img src="docs/images/maria-stopwatch.png" width="100%" alt="The purple Maria orb above the Stopwatch screen in Android Clock"></a></td>
   </tr>
   <tr>
     <td valign="top">Open <strong>Roster</strong> to add an employee or message an existing one.</td>
     <td valign="top">Open <strong>Runs</strong> to review the task and its result. Here, booking ahead keeps a group outing within budget.</td>
-    <td valign="top">Tap the phone icon in chat to talk to Maria. <strong>Listening</strong> means you can speak. Tap the red phone to end the call.</td>
+    <td valign="top">The purple orb follows Maria into Clock during the <a href="#maria-at-work">Android screen task</a>.</td>
   </tr>
 </table>
 
