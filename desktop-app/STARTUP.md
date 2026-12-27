@@ -1,0 +1,7 @@
+# Windows dock startup
+
+The packaged Rearvy desktop app registers itself as a per-user Windows login item after it is launched. Windows starts `Rearvy.exe --rearvy-dock-only` when that user signs in. This starts the existing dictation and Ask Maria dock, its local website runtime, and the desktop services the dock uses. It does not create the main Rearvy window. The dock waits up to 60 seconds for the bundled local website so its controls and wake listener can load before it appears. If the site takes longer, Rearvy keeps retrying and shows the dock when its local route is ready. The Windows installer does not open the main window after installation.
+
+Launching Rearvy from its Start menu entry or shortcut without the switch opens the main window. If the dock is already running, the single-instance handler opens the main window in that same process. Closing the main window on Windows leaves the dock running. The tray menu has **Open Rearvy** and **Quit Rearvy**; Quit ends the whole desktop session. A user can disable the login item in Windows Startup apps, and Rearvy does not turn a disabled item back on during later launches.
+
+Development builds do not register a Windows login item. To exercise dock-only mode while the website development server is running, launch Electron from `desktop-app` with `electron . --rearvy-dock-only`. A packaged build must be installed and launched once to register the login item on a machine.

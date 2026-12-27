@@ -1,0 +1,38 @@
+.scene {
+  animation: enterScene 420ms ease-out both;
+}
+
+.progress { animation: renderProgress 4s ease-in-out both; }
+
+@keyframes renderProgress {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(1); }
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  transition: opacity 500ms ease, transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.incoming {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.outgoing {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+@keyframes enterScene {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene { animation: none; }
+  .progress { animation: none; }
+  .frame { transition: none; transform: none; }
+}

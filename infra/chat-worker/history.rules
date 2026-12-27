@@ -1,0 +1,68 @@
+    // Rearvy text chat. The edge API uses the caller's Firebase ID token.
+    match /chats/{chatId} {
+      function owner() {
+        return isAuthenticated() && resource.data.user_id == request.auth.uid;
+      }
+      function validSummary() {
+        let d = request.resource.data;
+        return d.title is string && d.title.size() > 0 && d.title.size() <= 200
+          && d.updated_at == request.time
+          && d.get('is_pinned', false) is bool && d.get('is_archived', false) is bool;
+      }
+      allow read: if owner();
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid
+        && chatId.matches('edge_[a-f0-9-]{36}') && validSummary()
+        && request.resource.data.keys().hasOnly(['title','user_id','created_at','updated_at','project_id'])
+        && (!('project_id' in request.resource.data) ||
+          (request.resource.data.project_id.matches('[a-zA-Z0-9_-]{1,150}') &&
+          get(/databases/$(database)/documents/projects/$(request.resource.data.project_id)).data.user_id == request.auth.uid))
+        && request.resource.data.created_at == request.time;
+      allow update: if owner() && validSummary()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['updated_at','title','is_pinned','is_archived']);
+      allow delete: if false;
+    }
+
+    match /messages/{messageId} {
+      function ownsThread(id) {
+        return isAuthenticated() && id is string && id.matches('[a-zA-Z0-9_-]{1,150}')
+          && get(/databases/$(database)/documents/chats/$(id)).data.user_id == request.auth.uid;
+      }
+      allow read: if ownsThread(resource.data.chat_id);
+      allow write: if false;
+    }
+
+    // Text-only client history stays separate from server-generated tool events.
+    match /chats/{chatId}/text_turns/{turnId} {
+      allow read: if isAuthenticated()
+        && get(/databases/$(database)/documents/chats/$(chatId)).data.user_id == request.auth.uid;
+      allow create: if isAuthenticated()
+        && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.user_id == request.auth.uid
+        && request.resource.data.keys().hasOnly(['question','answer','created_at'])
+        && request.resource.data.question is string && request.resource.data.question.size() <= 12000
+        && request.resource.data.answer is string && request.resource.data.answer.size() <= 32000
+        && request.resource.data.created_at == request.time;
+      allow update, delete: if false;
+    }
+
+    match /projects/{projectId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create: if isAuthenticated() && projectId.matches('edge_[a-f0-9-]{36}')
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name','description','created_at','updated_at','user_id'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.description is string && request.resource.data.description.size() <= 2000
+        && request.resource.data.created_at == request.time && request.resource.data.updated_at == request.time;
+    }
+
+    match /websites/{websiteId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+    }
+
+    match /assistant_alerts/{alertId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow update: if isAuthenticated() && resource.data.user_id == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read'])
+        && request.resource.data.is_read == true;
+    }

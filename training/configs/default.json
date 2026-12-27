@@ -1,0 +1,19 @@
+{
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "quantization": "4bit",
+  "max_seq_length": 1024,
+  "lora": { "r": 16, "alpha": 32, "dropout": 0.05, "target_modules": "all-linear" },
+  "train": {
+    "epochs": 3,
+    "batch_size": 1,
+    "grad_accum": 8,
+    "learning_rate": 0.0002,
+    "warmup_ratio": 0.05,
+    "weight_decay": 0.0,
+    "seed": 42,
+    "gradient_checkpointing": true
+  },
+  "validation_fraction": 0.1,
+  "min_rows": 50,
+  "gate": { "margin": 0.02, "guard_tolerance": 0.15 }
+}

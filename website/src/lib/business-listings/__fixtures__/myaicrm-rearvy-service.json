@@ -1,0 +1,202 @@
+{
+  "format": "rearvy.service-manifest",
+  "version": "1.0",
+  "generatedAt": null,
+  "listing": {
+    "name": "MyAICrm",
+    "kind": "app",
+    "url": "https://myaicrm.vercel.app",
+    "category": "CRM",
+    "description": "MyAICrm is a business CRM and operations workspace. Rearvy can read the CRM contacts a linked member is allowed to see."
+  },
+  "branding": {
+    "logoUrl": "https://myaicrm.vercel.app/icon.svg",
+    "accentColor": "#5b35d5"
+  },
+  "connection": {
+    "endpointUrl": "https://myaicrm.vercel.app/rearvy",
+    "authHeader": "Authorization",
+    "authScheme": "Bearer"
+  },
+  "deployment": {
+    "status": "deployed",
+    "environment": "production",
+    "testedAt": null,
+    "testSummary": null
+  },
+  "tools": [
+    {
+      "id": "list_contacts",
+      "name": "List contacts",
+      "description": "Lists CRM contacts the linked MyAICrm member is allowed to see, one page at a time.",
+      "risk": "read",
+      "capabilities": [
+        "crm"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "default": 25,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "first_name": {
+                  "type": "string"
+                },
+                "last_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "job_title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "account_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "first_name",
+                "last_name",
+                "email",
+                "phone",
+                "job_title",
+                "account_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "contacts",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "inputFormats": [
+        "application/json"
+      ],
+      "outputFormats": [
+        "application/json"
+      ],
+      "execution": {
+        "mode": "sync",
+        "typicalSeconds": 2
+      },
+      "upstreamProviderIds": [
+        "firestore"
+      ]
+    }
+  ],
+  "plans": [
+    {
+      "id": "free",
+      "name": "Free",
+      "type": "free",
+      "price": {
+        "status": "free"
+      },
+      "upgradeUrl": null,
+      "credits": null
+    }
+  ],
+  "toolPricing": [
+    {
+      "toolId": "list_contacts",
+      "planId": "free",
+      "access": "free",
+      "cost": {
+        "type": "none"
+      },
+      "allowance": null,
+      "rateLimit": {
+        "perMinute": 30,
+        "perDay": 1000
+      },
+      "features": {
+        "included": [
+          "Up to 100 contacts per page",
+          "Only contacts the member may see"
+        ],
+        "paid": []
+      },
+      "restrictions": []
+    }
+  ],
+  "sharedLimits": {
+    "perMinute": 300,
+    "perDay": 10000
+  },
+  "upstreamProviders": [
+    {
+      "id": "firestore",
+      "name": "Google Cloud Firestore",
+      "access": "free_tier",
+      "productionUse": "allowed",
+      "limits": {
+        "perMinute": null,
+        "perDay": 50000,
+        "notes": "Firestore free-tier reads per day for the whole project."
+      },
+      "termsUrl": "https://firebase.google.com/terms"
+    }
+  ],
+  "commercialSources": [
+    {
+      "kind": "config",
+      "reference": "REARVY_CONNECTOR_ACCESS and REARVY_CONNECTOR_*_PER_* (apps/app/lib/rearvy/security.ts)"
+    },
+    {
+      "kind": "owner",
+      "reference": "Free-only listing chosen by the owner on 2026-09-25"
+    }
+  ],
+  "openQuestions": []
+}

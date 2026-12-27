@@ -1,0 +1,20 @@
+{
+  "installCommand": "npm ci --include=dev",
+  "buildCommand": "npm run build",
+  "rewrites": [
+    {
+      "source": "/__/auth/(.*)",
+      "destination": "https://demo-rearvy-dev.firebaseapp.com/__/auth/$1"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/internal/work/scheduler/run?run=1",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/internal/daily",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

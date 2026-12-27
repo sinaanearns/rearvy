@@ -1,0 +1,3 @@
+[submodule "agent-desktop"]
+	path = agent-desktop
+	url = https://github.com/lahfir/agent-desktop.git

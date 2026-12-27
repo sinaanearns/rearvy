@@ -1,0 +1,7 @@
+# Install PyTorch FIRST, matching your GPU (see README.md), then:
+transformers>=4.46
+peft>=0.13
+accelerate>=1.0
+safetensors>=0.4
+# 4-bit (QLoRA) loading. Optional: set "quantization": "none" in the config if it will not install.
+bitsandbytes>=0.45

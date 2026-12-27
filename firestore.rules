@@ -1,0 +1,570 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Computer execution leases and provider quotas are server-only.
+    match /computer_use_sessions/{sessionId} { allow read, write: if false; }
+    match /computer_use_usage/{usageId} { allow read, write: if false; }
+    match /free_cloud_chat_allowances/{allowanceId} { allow read, write: if false; }
+    
+    // Helper function to check if request is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper function to check if user matches owner
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // User profiles. Readable by their owner, but never client-writable: the
+    // profile carries the entitlement fields the server trusts (plan, credits,
+    // developer mode), so a client write here would be a self-service upgrade.
+    // Every profile write goes through an Admin SDK route
+    // (/api/auth/initialize-profile, /api/billing/*, /api/dashboard/profile),
+    // which bypasses these rules.
+    match /profiles/{profileId} {
+      allow read: if isOwner(profileId);
+      allow create, update, delete: if false;
+    }
+
+    // Owner-readable, server-written collections. Every write goes through an
+    // Admin SDK route, which bypasses these rules. Client writes stay closed:
+    // the old owner-update rules never pinned `user_id`, so a client could
+    // reassign its own document to another user — for example a memory that
+    // the server then injects into that user's agent context.
+
+    // Chats and Conversations
+    match /chats/{chatId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Memories collection (RAG context)
+    match /memories/{memoryId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Company facts (the owner's current word about the business). Server only: the app reads and edits them
+    // through the API so every change is validated and keeps its undo history.
+    match /company_facts/{tenantId} {
+      allow read, write: if false;
+    }
+
+    // Deletion and replacement receipts. Server only; they hold hashes and counts, never content.
+    match /data_receipts/{receiptId} {
+      allow read, write: if false;
+    }
+
+    // Learning consent and the approved examples. Server only; every change goes through the API checks.
+    match /learning_consent/{tenantId} {
+      allow read, write: if false;
+    }
+    match /learning_examples/{exampleId} {
+      allow read, write: if false;
+    }
+
+    // Clip Studio jobs (video clipping pipeline runs and their rendered clips)
+    match /clip_jobs/{jobId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Multi-step Orchestration Tasks
+    match /orchestration_tasks/{taskId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Knowledge Documents and Chunks
+    match /knowledge_documents/{docId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+    match /knowledge_chunks/{chunkId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Rearvy API keys — server-only. Key hashes must never be reachable from a
+    // client SDK; all reads and writes go through /api/developer/keys, which
+    // uses the Admin SDK and bypasses these rules.
+    match /rearvy_api_keys/{keyId} {
+      allow read, write: if false;
+    }
+
+    // API credit balances, immutable ledger entries, in-flight reservations,
+    // and payment checkout ownership records are server-only. A client must
+    // never be able to mint credit, release another request's reservation, or
+    // redirect a completed payment to a different business.
+    match /api_credit_accounts/{accountId} {
+      allow read, write: if false;
+    }
+    match /api_credit_accounts/{accountId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /billing_checkout_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    // Third-party connectors — server-only, for the same reason. Definitions
+    // carry the publisher's encrypted OAuth client secret and signing secret;
+    // installations carry each user's encrypted access and refresh tokens; the
+    // OAuth state documents are single-use CSRF nonces. All three are reached
+    // only through Admin SDK routes under /api/connectors and
+    // /api/business/connectors.
+    match /connector_definitions/{definitionId} {
+      allow read, write: if false;
+    }
+    match /connector_installations/{installationId} {
+      allow read, write: if false;
+    }
+    match /connector_oauth_states/{stateId} {
+      allow read, write: if false;
+    }
+    match /claude_oauth_transactions/{stateId} {
+      allow read, write: if false;
+    }
+    match /claude_billing_links/{tenantId} {
+      allow read, write: if false;
+    }
+
+    // Business catalogue listings. Publishers create and edit them through the
+    // Admin SDK routes under /api/business/listings, which check business
+    // publisher access and document ownership on every call, so direct client
+    // access stays closed.
+    match /business_listings/{listingId} {
+      allow read, write: if false;
+    }
+
+    // Services registered through a setup package. Enablements are a user's
+    // permission for Rearvy to call a service; invocations are idempotency
+    // records that stop a tool call from charging twice; receipts are what a
+    // service reported charging; stats rank services. A client write to any of
+    // them could enable an unpublished service, replay a charge decision, or
+    // forge a receipt, so all four are reached only through Admin SDK routes
+    // under /api/services and /api/business/listings.
+    match /service_enablements/{enablementId} {
+      allow read, write: if false;
+    }
+    match /service_invocations/{invocationId} {
+      allow read, write: if false;
+    }
+    match /service_usage_receipts/{receiptId} {
+      allow read, write: if false;
+    }
+    match /service_stats/{listingId} {
+      allow read, write: if false;
+    }
+    // Tool calls another app asked for through the API, and which apps a person
+    // let use which services. A client write could approve a call or grant an
+    // app access to someone's service, so both are Admin SDK only.
+    match /service_calls/{callId} {
+      allow read, write: if false;
+    }
+    match /service_delegations/{delegationId} {
+      allow read, write: if false;
+    }
+    // A business's earnings from tools paid with Rearvy credits, and payouts.
+    // Server-written only: a client write would mint money.
+    match /service_earnings/{ownerId} {
+      allow read, write: if false;
+    }
+    match /service_earnings/{ownerId}/{document=**} {
+      allow read, write: if false;
+    }
+
+    // One-time codes binding a freshly issued API key to a local client's
+    // sign-in. Short-lived and single-use, but they carry a real credential
+    // until redeemed, so they are Admin SDK only like the keys themselves.
+    match /rearvy_cli_auth_codes/{codeHash} {
+      allow read, write: if false;
+    }
+
+    // Left over from the retired "Sign in with Rearvy" provider. Server-only
+    // credentials and consent records: no client may read or write them.
+    match /oauth_clients/{clientId} {
+      allow read, write: if false;
+    }
+    match /oauth_codes/{codeHash} {
+      allow read, write: if false;
+    }
+    match /oauth_grants/{grantId} {
+      allow read, write: if false;
+    }
+    match /oauth_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    // Security Audit logs (Immutable). Written only by the server, through the
+    // Admin SDK, which is not subject to these rules. A client can read its own
+    // trail but never add to it: a user who could create entries could forge
+    // the very record that is meant to show what they did.
+    match /audit_logs/{auditId} {
+      allow create, update, delete: if false;
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    // What the AI did for a user, shown in the activity panel. Written only by
+    // the server; a client may read its own history but cannot add or change it.
+    match /ai_activity/{activityId} {
+      allow create, update, delete: if false;
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+    }
+
+    // Autonomous mission control records are server-written. Clients may read
+    // only their own records and must use authenticated API routes for changes.
+    match /work_missions/{missionId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /work_mission_cycles/{cycleId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /work_action_requests/{requestId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /work_action_receipts/{receiptId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Mission episodes and loop history. Owner-readable so a user can see what
+    // their agent remembers; only the server may write it.
+    match /work_mission_memories/{memoryId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /work_mission_procedures/{procedureId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Browser workers report their terminal state here. The owner may inspect
+    // the outcome, but only authenticated API routes and workers may write it.
+    match /work_mission_browser_sessions/{sessionId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // The personal agent profile, its beta invite, and the sponsored-usage
+    // ledger are server-only. Invites decide who Rearvy pays for, and the
+    // ledger enforces the platform's spending ceiling, so no client, including
+    // the owner, may read or write any of them. The owner sees their allowance
+    // through the authenticated usage endpoint.
+    match /work_agents/{agentId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Conversation messages and task steering are validated by the Work API.
+    // A client cannot forge an agent update or inject a planner instruction.
+    match /work_agent_messages/{messageId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // The owner's roster of named workers. Written only by the authenticated
+    // Work API, which validates ownership, the roster ceiling and abilities.
+    match /work_coworkers/{coworkerId} {
+      allow read, create, update, delete: if false;
+    }
+    match /work_coworker_groups/{groupId} {
+      allow read, create, update, delete: if false;
+    }
+    match /work_coworker_qualities/{qualityId} {
+      allow read, create, update, delete: if false;
+    }
+    match /work_coworker_reviews/{reviewId} {
+      allow read, create, update, delete: if false;
+    }
+    match /work_coworker_assignments/{assignmentId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Automations (flows). Rearvy builds and runs them from chat through the
+    // server, so no client reads or writes any of these. Run data can hold
+    // customer content and secrets are stored encrypted, which is why even
+    // owner reads are closed rather than relying on a user_id comparison.
+    match /flows/{flowId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_versions/{versionId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_runs/{runId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_run_steps/{stepId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_webhooks/{hookId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_tables/{tableId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_table_rows/{rowId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_state/{stateId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_secrets/{secretId} {
+      allow read, create, update, delete: if false;
+    }
+    match /flow_usage/{usageId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Boundaries are the owner's own limits on their workers. They can only
+    // tighten what the platform allows, and they are enforced on the server
+    // where each action is judged, so no client reads or writes them directly.
+    match /work_boundaries/{userId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /work_owner_questions/{docId} {
+      allow read, create, update, delete: if false;
+    }
+    match /work_logins/{docId} {
+      allow read, create, update, delete: if false;
+    }
+    match /work_feedback/{docId} {
+      allow read, create, update, delete: if false;
+    }
+    // Pages a worker built for its owner. Visibility is decided by the share-link API.
+    match /shared_pages/{token} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /work_agent_invites/{inviteId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /work_agent_usage/{usageId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /work_agent_usage_reservations/{reservationId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /work_platform_usage/{monthId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // One live cloud-computer session per user. Server-only: the lease is what
+    // keeps two requests from stopping each other's machine.
+    match /work_agent_computer_leases/{leaseId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Free monthly seconds per machine provider. Server-only: a client that
+    // could write it could spend Rearvy's free tiers or lock everyone out.
+    match /work_computer_provider_budget/{budgetId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Which provider holds each owner's saved computer. Server-only.
+    match /work_computer_homes/{homeId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // The daily-use streak that earns a free account its cloud computer.
+    // Server-only, so a client cannot claim days it did not use.
+    match /user_activity_days/{userId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Third-party API keys, encrypted at rest. Server-only: no client reads a
+    // key, and only the owner's authenticated API saves or deletes one.
+    match /work_api_keys/{keyId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Website APIs learned by API Anything. Server-only: the session field is
+    // an encrypted cookie jar, and only the server replays or syncs a site.
+    match /web_api_sites/{siteId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Desktop work for web APIs and desktop presence. Server-only: the
+    // desktop claims and finishes jobs through the authenticated API.
+    match /web_api_jobs/{jobId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /web_api_desktops/{desktopId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Sign-in-free business setups. Server-only: a claim token is a secret
+    // and only the API, after checking the site's own files, changes a claim.
+    match /business_domain_claims/{claimId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Invite-only business accounts. Invites are keyed by the hash of a
+    // one-time token and members carry business roles, so a client write to
+    // any of them could mint access. Reached only through Admin SDK routes.
+    match /account_businesses/{businessId} {
+      allow read, write: if false;
+    }
+
+    match /account_members/{memberId} {
+      allow read, write: if false;
+    }
+
+    match /account_invites/{inviteId} {
+      allow read, write: if false;
+    }
+
+    // Assistants carry what each person taught them, and combine snapshots hold
+    // full copies of both sides. Server-only, owner-gated in the API.
+    match /account_assistants/{assistantId} {
+      allow read, write: if false;
+    }
+
+    match /account_assistant_snapshots/{snapshotId} {
+      allow read, write: if false;
+    }
+
+    // Uploaded work-learning events (masked app focus). Server-only; people never
+    // read raw events back, and they are deleted once distilled.
+    match /account_capture_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Spend ledger per business per month. Server-only: a client write could
+    // erase what was spent and defeat the owner's caps.
+    match /account_usage/{usageId} {
+      allow read, write: if false;
+    }
+
+    // Phone numbers, consent proof, opt-outs and queued calls hold personal phone numbers
+    // and legal evidence. Server-only: a client write could erase an opt-out.
+    match /account_phone_numbers/{numberId} {
+      allow read, write: if false;
+    }
+
+    match /account_phone_consents/{consentId} {
+      allow read, write: if false;
+    }
+
+    match /account_phone_opt_outs/{optOutId} {
+      allow read, write: if false;
+    }
+
+    match /account_phone_call_requests/{requestId} {
+      allow read, write: if false;
+    }
+
+    // Live call state and transcripts: personal conversation, deleted after a week. Server-only.
+    match /account_phone_calls/{callId} {
+      allow read, write: if false;
+    }
+
+    // Assistant work: instructions, plans, approvals, results. Server-only.
+    match /account_assistant_tasks/{taskId} {
+      allow read, write: if false;
+    }
+
+    // Competitors an owner follows, with what Rearvy read from their public sites. Server-only.
+    match /insight_competitors/{competitorId} {
+      allow read, write: if false;
+    }
+
+    // Platform switches such as the kill switch. A client write could turn the protection off.
+    match /platform_settings/{settingId} {
+      allow read, write: if false;
+    }
+
+    // Operator kill switches are deliberately unreadable and unwritable from a
+    // client. A halted mission must not be able to inspect or clear its own
+    // stop signal, and switches are set through the authenticated API only.
+    match /work_mission_kill_switches/{switchId} {
+      allow read, create, update, delete: if false;
+    }
+
+    // Push registration tokens are write-only through the authenticated API: a
+    // client must never be able to enumerate or forge another device's token.
+    match /push_tokens/{tokenId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /notification_preferences/{userId} {
+      allow read: if isAuthenticated() && userId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Integrations settings. They hold provider access tokens and are written
+    // only by Admin SDK routes; a client update could otherwise move its own
+    // connected account into another user's workspace.
+    match /integrations/{integrationId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------
+    // Legacy Trading & Desktop Automation rules (from firestore.trading.rules)
+    // -------------------------------------------------------------
+    
+    match /users/{userId}/trading_monitors/{monitorId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.user_id == userId
+        && request.resource.data.chat_id is string
+        && request.resource.data.symbol is string
+        && request.resource.data.timeframe is string
+        && request.resource.data.isActive == true
+        && request.resource.data.startedAt is number
+        && request.resource.data.errorCount is number;
+      allow update, delete: if isOwner(userId) && resource.data.user_id == userId;
+    }
+
+    match /users/{userId}/trading_audit_log/{auditId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId);
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/workflows/{workflowId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/trusted_workflows/{workflowId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/execution_state/{workflowId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/execution_logs/{logId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId);
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/approvals_pending/{approvalId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/execution_approvals/{approvalId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId);
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/execution_rejections/{rejectionId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId);
+      allow update, delete: if false;
+    }
+  }
+}

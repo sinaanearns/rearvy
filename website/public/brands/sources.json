@@ -1,0 +1,110 @@
+[
+  {
+    "name": "Glims",
+    "file": "glims.svg",
+    "source": "Glims app repository, assets/brand/glims-logo-rounded.svg",
+    "website": "https://www.rearvy.com/glims"
+  },
+  {
+    "name": "MyAICrm",
+    "file": "myaicrm.svg",
+    "source": "https://myaicrm.vercel.app/icon.svg",
+    "website": "https://myaicrm.vercel.app"
+  },
+  {
+    "name": "Figma",
+    "file": "figma.svg",
+    "source": "https://svgl.app/library/figma.svg",
+    "website": "https://www.figma.com/"
+  },
+  {
+    "name": "YouTube",
+    "file": "youtube.svg",
+    "source": "https://svgl.app/library/youtube.svg",
+    "website": "https://www.youtube.com"
+  },
+  {
+    "name": "Microsoft Excel",
+    "file": "excel.svg",
+    "source": "https://svgl.app/library/microsoft-excel.svg",
+    "website": "https://www.microsoft.com/microsoft-365/excel"
+  },
+  {
+    "name": "Instagram",
+    "file": "instagram.svg",
+    "source": "https://svgl.app/library/instagram-icon.svg",
+    "website": "https://www.instagram.com/"
+  },
+  {
+    "name": "MetaMask",
+    "file": "metamask.svg",
+    "source": "https://svgl.app/library/metamask.svg",
+    "website": "https://metamask.io/"
+  },
+  {
+    "name": "Shopify",
+    "file": "shopify.svg",
+    "source": "https://svgl.app/library/shopify.svg",
+    "website": "https://www.shopify.com"
+  },
+  {
+    "name": "Gmail",
+    "file": "gmail.svg",
+    "source": "https://svgl.app/library/gmail.svg",
+    "website": "https://www.gmail.com"
+  },
+  {
+    "name": "Slack",
+    "file": "slack.svg",
+    "source": "https://svgl.app/library/slack.svg",
+    "website": "https://www.slack.com"
+  },
+  {
+    "name": "Notion",
+    "file": "notion.svg",
+    "source": "https://svgl.app/library/notion.svg",
+    "website": "https://notion.so/"
+  },
+  {
+    "name": "Zoom",
+    "file": "zoom.svg",
+    "source": "https://svgl.app/library/zoom.svg",
+    "website": "https://zoom.us/"
+  },
+  {
+    "name": "Hugging Face",
+    "file": "hugging-face.svg",
+    "source": "https://svgl.app/library/hugging_face.svg",
+    "website": "https://huggingface.co/"
+  },
+  {
+    "name": "GitHub",
+    "file": "github.svg",
+    "source": "https://svgl.app/library/github_dark.svg",
+    "website": "https://github.com/"
+  },
+  {
+    "name": "Google Analytics",
+    "file": "google-analytics.svg",
+    "source": "https://svgl.app/library/google-analytics.svg",
+    "website": "https://analytics.google.com/"
+  },
+  {
+    "name": "Stripe",
+    "file": "stripe.svg",
+    "source": "https://svgl.app/library/stripe.svg",
+    "website": "https://stripe.com/"
+  },
+  {
+    "name": "Razorpay",
+    "file": "razorpay.svg",
+    "source": "https://cdn.simpleicons.org/razorpay/528FF0",
+    "website": "https://razorpay.com/"
+  },
+  {
+    "name": "Higgsfield",
+    "file": "higgsfield.svg",
+    "source": "https://static.higgsfield.ai/public/home/higgsfield-projects/higgs-icon.svg",
+    "website": "https://higgsfield.ai/"
+  }
+]

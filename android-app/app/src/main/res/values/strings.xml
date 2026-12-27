@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_task_service">Rearvy screen tasks</string>
+    <string name="screen_task_description">When you start a screen task, Rearvy reads visible labels in named apps locally for up to 90 seconds and can open apps or activate navigation controls you specify. Screen text is not uploaded. Say stop screen task or disable this service here.</string>
+    <string name="navigation_service">Rearvy navigation</string>
+    <string name="navigation_description">Lets Maria swipe and use Android navigation across apps when you ask. This service does not read screen contents or collect accessibility events. Disable it here at any time.</string>
+    <string name="notch_media_access">Rearvy notch media</string>
+    <string name="app_name">Rearvy</string>
+    <string name="notification_channel_maria">Maria Companion</string>
+    <string name="notification_channel_workers">Autonomous Workers</string>
+    <string name="notification_channel_meetings">Meeting Recorder</string>
+    <string name="dictation_keyboard_name">Rearvy Keyboard</string>
+    <string name="chat_dictation_start">Dictate message</string>
+    <string name="chat_dictation_stop">Stop dictation</string>
+    <string name="dictation_ready">Tap Maria to dictate</string>
+    <string name="dictation_record">Start Maria dictation</string>
+    <string name="dictation_finish">Stop Maria dictation</string>
+    <string name="dictation_cancel">Cancel</string>
+    <string name="dictation_switch">Change keyboard</string>
+    <string name="dictation_listening">Listening…</string>
+    <string name="dictation_processing">Preparing your text…</string>
+    <string name="dictation_inserted">Text inserted</string>
+    <string name="dictation_unavailable">Dictation is unavailable in this field</string>
+    <string name="dictation_sign_in">Sign in to Rearvy to use dictation</string>
+    <string name="dictation_permission">Allow microphone access in Rearvy first</string>
+    <string name="dictation_no_audio">No speech detected. Try again.</string>
+    <string name="dictation_mic_error">Could not start the microphone. Try again.</string>
+    <string name="dictation_network_error">Dictation failed. Check your connection and try again.</string>
+    <string name="dictation_insert_error">Could not insert or copy your text</string>
+    <string name="dictation_clipboard_label">Rearvy dictation</string>
+    <string name="dictation_copied">Copied to clipboard</string>
+    <string name="keyboard_shift">Shift</string>
+    <string name="keyboard_symbols">More symbols</string>
+    <string name="keyboard_layout">Switch letters and symbols</string>
+    <string name="keyboard_delete">Backspace</string>
+    <string name="keyboard_space">Space</string>
+    <string name="keyboard_enter">Enter</string>
+    <string name="keyboard_done">Done</string>
+    <string name="keyboard_go">Go</string>
+    <string name="keyboard_next">Next</string>
+    <string name="keyboard_previous">Previous</string>
+    <string name="keyboard_search">Search</string>
+    <string name="keyboard_send">Send</string>
+</resources>

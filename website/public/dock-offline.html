@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maria is offline</title>
+  <style>
+    /* Maria's dock while the app cannot reach the network: her orb drifting at the top of the screen. The sky turns from
+       pink to a dark blue night as she falls asleep. It brings the real dock back when you are online. */
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    .wrap { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .float { display: block; animation: float 10s ease-in-out infinite alternate; }
+    .bubble { position: relative; width: 24px; height: 24px; font-size: 24px; border-radius: 50%; overflow: hidden; cursor: default;
+      background:
+        radial-gradient(60% 60% at 30% 22%, rgba(255,255,255,.55), transparent 62%),
+        radial-gradient(70% 60% at 10% 90%, rgba(34,70,210,.9), transparent 70%),
+        linear-gradient(180deg, #adbef7 0%, #7f8ce6 30%, #535fd4 62%, #283090 100%);
+      box-shadow: 0 0 0 .03em rgba(255,255,255,.28) inset, 0 .16em .58em rgba(83,95,212,.5), 0 0 .7em rgba(160,222,255,.3);
+      animation: glowSleep 4.2s ease-in-out forwards, breathe 5s ease-in-out 4.2s infinite; }
+    .bubble i { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; }
+    .bubble i.clouds { inset: -30% -60%; border-radius: 0; opacity: .7;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 800' preserveAspectRatio='none'%3E%3Cfilter id='c' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0026 0.0072' numOctaves='4' seed='14'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.72'/%3E%3C/filter%3E%3Crect width='1200' height='800' filter='url(%23c)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+      animation: drift 30s ease-in-out infinite alternate, cloudsSleep 4.2s ease-in-out forwards; }
+    .dusk { background: radial-gradient(60% 60% at 30% 22%, rgba(255,232,242,.6), transparent 62%), radial-gradient(70% 60% at 10% 90%, rgba(190,90,200,.8), transparent 70%), linear-gradient(180deg, #ffc9de 0%, #f79fc6 32%, #c26ad6 64%, #5b3a9f 100%); animation: duskIn 4.2s ease-in-out forwards; }
+    .night { background: radial-gradient(60% 60% at 30% 22%, rgba(120,140,255,.28), transparent 62%), linear-gradient(180deg, #0b1236 0%, #111b52 40%, #16246b 70%, #060a22 100%); animation: nightIn 4.2s ease-in-out forwards; }
+    @keyframes float { from { transform: translateY(-2px); } to { transform: translateY(4px); } }
+    @keyframes drift { from { transform: translate3d(-8%, 0, 0); } to { transform: translate3d(8%, -4%, 0); } }
+    @keyframes duskIn { 0% { opacity: 0; } 42% { opacity: 1; } 100% { opacity: 1; } }
+    @keyframes nightIn { 0%, 34% { opacity: 0; } 100% { opacity: 1; } }
+    @keyframes cloudsSleep { from { opacity: .7; } to { opacity: .22; } }
+    @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+    @keyframes glowSleep { to { box-shadow: 0 0 0 .03em rgba(150,170,255,.22) inset, 0 .16em .58em rgba(30,40,120,.5), 0 0 .6em rgba(70,90,200,.28); } }
+    @media (prefers-reduced-motion: reduce) {
+      .float, .bubble, .bubble i { animation: none !important; }
+      .night { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap">
+    <div class="float"><div class="bubble" role="img" aria-label="Maria is asleep, offline"><i class="clouds"></i><i class="dusk"></i><i class="night"></i></div></div>
+  </div>
+  <script>
+    (function () {
+      // Only the bubble takes the mouse; the rest of the dock window stays click-through.
+      function report() {
+        var bridge = window.electron && window.electron.dictation;
+        var rect = document.querySelector(".bubble").getBoundingClientRect();
+        if (bridge && bridge.setShapeRegion) {
+          bridge.setShapeRegion([{ x: Math.max(0, Math.floor(rect.left) - 8), y: 0, width: Math.ceil(rect.width) + 16, height: Math.ceil(rect.bottom) + 16 }]).catch(function () {});
+        }
+      }
+      report();
+      function back() { location.reload(); }
+      window.addEventListener("online", back);
+      // The online event can be missed when this page loads after the network returned.
+      setInterval(function () { if (navigator.onLine) back(); }, 4000);
+    })();
+  </script>
+</body>
+</html>

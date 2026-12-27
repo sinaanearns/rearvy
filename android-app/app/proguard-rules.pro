@@ -1,0 +1,3 @@
+-keep class com.rearvy.android.data.model.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-dontwarn kotlinx.serialization.**

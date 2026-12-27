@@ -1,0 +1,8 @@
+{
+  "name": "api-anything",
+  "repository": "https://github.com/goodnight000/api-anything",
+  "commit": "0b556c36932b111ee8840c412008261abe717725",
+  "license": "MIT",
+  "built": "npm ci && npm pack (dist/ compiled with the repo's own tsconfig)",
+  "why_vendored": "Not published to npm; `npm install github:...` fails under npm 11 (upstream README)."
+}

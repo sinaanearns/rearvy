@@ -1,0 +1,62 @@
+# Rearvy
+
+> The AI Behind Your Best Work
+
+Canonical source: https://www.rearvy.com/llms.txt
+Last reviewed: 2026-10-21
+
+This repository copy is a short product guide. The canonical document is generated from the shared product documentation and current published business listings. Use that live source for current services, pricing, and product updates.
+
+## What Rearvy is
+
+Rearvy is a free AI platform for work and everyday life, and an AI business operating system. It combines a broad range of built-in tools, connected apps, workspace context, and approval-gated execution. Describe an outcome, and Rearvy can research, plan, create documents, and coordinate supported work across apps, websites, and desktop software.
+
+Rearvy is more than a chat interface, website builder, or directory of businesses. Partner listings extend its built-in capabilities. Each connected business runs its own service and manages its own prices, payments, credits, and limits.
+
+## Plans and availability
+
+- Rearvy Free provides a workspace with no ads. Rearvy-funded cloud AI is subject to shared capacity and fair-use limits.
+- Rearvy Pro is an optional upgrade at $20 per month for heavier use and access to smarter AI.
+- Connected services can have separate prices and limits. API credits are managed separately from the workspace subscription.
+- Capabilities depend on plan, region, permissions, configured providers, connected services, and available runtimes.
+- Local files, desktop actions, Maria voice, and dictation across other apps require the supported Rearvy desktop app and permissions.
+- Scheduled workflows require an enabled scheduling service and any necessary runtime. Do not assume every account has an always-on agent.
+
+## Getting started
+
+1. Create an account, open a new chat, and describe the outcome, context, and output format.
+2. Attach supported files or connect the service the task needs. Use projects for related conversations.
+3. Review sources, drafts, permissions, costs, and proposed actions before approving sensitive execution.
+
+## Feature guides
+
+- [Chat and web research](https://www.rearvy.com/features#chat-and-research): ask questions, compare sources, plan work, and draft content.
+- [Apps and integrations](https://www.rearvy.com/features#apps-and-integrations): connect supported services with scoped access.
+- [Projects](https://www.rearvy.com/features#projects): organize related work and conversations.
+- [Work and approvals](https://www.rearvy.com/features#work-and-approvals): follow multi-step work and review requested actions.
+- [Workspace memory](https://www.rearvy.com/features#memory): save and review private work context.
+- [Browser and desktop](https://www.rearvy.com/features#browser-and-desktop): use supported browser and local tools after connecting the required runtime.
+- [Documents and media](https://www.rearvy.com/features#documents-and-media): process supported attachments, create documents, and review completed video clips.
+- [Voice input and Maria](https://www.rearvy.com/features#voice): record speech as editable chat text; desktop voice features need the desktop app.
+- [Developer API](https://www.rearvy.com/features#developer-api): connect external software using active API keys, scoped permissions, and separate API credits.
+
+## Control and privacy
+
+Writes, publishing, and destructive actions require user approval. Read-only work can proceed within previously granted scope. Recording a message does not send it automatically. Check actual results and sources; a plan, pending job, or illustrative demo is not evidence that a task was completed.
+
+Private tenant conversations, files, memory, credentials, integration endpoints, and internal routing prompts are excluded from public knowledge. Business listings are published only after review.
+
+## Public resources
+
+- [Homepage](https://www.rearvy.com/)
+- [Features and guide](https://www.rearvy.com/features)
+- [Product updates](https://www.rearvy.com/updates)
+- [Download](https://www.rearvy.com/download)
+- [Pricing](https://www.rearvy.com/#pricing)
+- [Register a business](https://www.rearvy.com/business/register)
+- [Practical guides](https://www.rearvy.com/blog)
+- [Contact](https://www.rearvy.com/contact)
+- [API reference](https://www.rearvy.com/api/v1/openapi.json)
+- [Public knowledge JSON](https://www.rearvy.com/api/public/knowledge)
+
+Contact: developer@example.com

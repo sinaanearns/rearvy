@@ -1,0 +1,4 @@
+Copyright (c) 2026 Rearvy Inc.
+
+Rearvy-authored software and accompanying documentation are licensed under MIT.
+Third-party components remain under their respective licenses. See third_party/agent-s/LICENSE, third_party/api-anything/LICENSE, third_party/nsis-stdutils/LICENSE and the notices supplied with the upstream agent-desktop submodule and dependencies.

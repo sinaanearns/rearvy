@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="720" viewBox="0 0 900 360">
+  <defs>
+    <linearGradient id="backdrop" x2="1" y2="1"><stop stop-color="#a5b4f0"/><stop offset=".48" stop-color="#7976c7"/><stop offset="1" stop-color="#28273f"/></linearGradient>
+    <linearGradient id="panel" x2="1" y2="1"><stop stop-color="#34384d"/><stop offset="1" stop-color="#202330"/></linearGradient>
+  </defs>
+  <rect width="900" height="360" fill="#0b0c10"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="20" y="35" fill="#b6b7f2" font-size="20">Connected apps</text>
+    <g fill="#fff" font-size="34" font-weight="600"><text x="20" y="88" >Your tools.</text>
+<text x="20" y="131" >Working together.</text></g>
+    <g fill="#c6c8d2" font-size="22"><text x="20" y="178" >Bring supported apps into Rearvy</text>
+<text x="20" y="208" >and give your work more context.</text><text x="20" y="250" >Connect the services you need.</text>
+<text x="20" y="280" >Review actions that need approval.</text></g>
+    <rect x="20" y="325" width="7" height="7" rx="3.5" fill="#4a4c59"/><rect x="49" y="325" width="7" height="7" rx="3.5" fill="#4a4c59"/><rect x="78" y="325" width="22" height="7" rx="3.5" fill="#b6b7f2"/><rect x="107" y="325" width="7" height="7" rx="3.5" fill="#4a4c59"/>
+    <text x="140" y="333" fill="#a9adbd" font-size="17">3 of 4</text>
+    <rect x="452" y="12" width="438" height="336" rx="14" fill="url(#backdrop)"/>
+    <rect x="475" y="35" width="392" height="291" rx="20" fill="url(#panel)"/>
+    <text x="495" y="66" fill="#bec5db" font-size="17">Try asking Rearvy</text>
+    <rect x="495" y="81" width="352" height="72" rx="12" fill="#454b62"/>
+    <g fill="#fff" font-size="20"><text x="509" y="111" >Summarize my connected inbox</text>
+<text x="509" y="138" >and draft the replies I should review.</text></g>
+    <text x="495" y="189" fill="#fff" font-size="20" font-weight="600">Move from context to a draft</text>
+    <g fill="#d8dbea" font-size="19"><text x="511" y="221" >Important messages summarized</text>
+<text x="511" y="250" >Reply drafts prepared</text>
+<text x="511" y="279" >You review before anything sends</text></g>
+    <circle cx="498" cy="215" r="3" fill="#b6b7f2"/><circle cx="498" cy="244" r="3" fill="#b6b7f2"/><circle cx="498" cy="273" r="3" fill="#b6b7f2"/>
+    <text x="495" y="309" fill="#b6bacb" font-size="15">Example task · Connection &amp; access required</text>
+  </g>
+</svg>

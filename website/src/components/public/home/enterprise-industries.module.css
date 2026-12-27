@@ -1,0 +1,202 @@
+/* Looping background graphics behind each industry on the homepage. */
+
+.graphic {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.graphic * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Real estate: windows light up across a skyline. */
+.window {
+  animation: windowGlow 3.2s ease-in-out infinite;
+}
+
+@keyframes windowGlow {
+  0%, 100% { opacity: 0.15; }
+  45%, 60% { opacity: 0.95; }
+}
+
+/* Trading firms: a price line keeps drawing itself, a softer one drifts behind. */
+.chartLine {
+  stroke-dasharray: 520;
+  stroke-dashoffset: 520;
+  animation: drawLine 4.5s ease-in-out infinite;
+}
+
+.chartGhost {
+  animation: drift 6s ease-in-out infinite alternate;
+}
+
+.chartDot {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes drawLine {
+  0% { stroke-dashoffset: 520; opacity: 0; }
+  10% { opacity: 1; }
+  70% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes drift {
+  from { transform: translateY(6px); }
+  to { transform: translateY(-6px); }
+}
+
+/* Manpower firms: people connect and pulse across a network. */
+.link {
+  stroke-dasharray: 4 6;
+  animation: flow 1.8s linear infinite;
+}
+
+.person {
+  animation: pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes flow {
+  to { stroke-dashoffset: -20; }
+}
+
+/* Local businesses: a map pin bobs while signal rings spread out. */
+.pin {
+  animation: bob 2.4s ease-in-out infinite;
+}
+
+.ring {
+  animation: ripple 3s ease-out infinite;
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes ripple {
+  0% { transform: scale(0.3); opacity: 0.8; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+/* Logistics: a truck drives along a road while lane markings flow past. */
+.truck {
+  animation: drive 5s ease-in-out infinite;
+}
+
+.lane {
+  stroke-dasharray: 14 12;
+  animation: lane 1.2s linear infinite;
+}
+
+@keyframes drive {
+  0% { transform: translateX(-60px); opacity: 0; }
+  12%, 85% { opacity: 1; }
+  100% { transform: translateX(110px); opacity: 0; }
+}
+
+@keyframes lane {
+  to { stroke-dashoffset: -26; }
+}
+
+/* Construction: the crane's arm swings slowly and its hook bobs. */
+.jib {
+  transform-origin: left center;
+  animation: sway 5s ease-in-out infinite alternate;
+}
+
+.hook {
+  animation: bob 2.6s ease-in-out infinite;
+}
+
+@keyframes sway {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+
+/* Hospitality: steam rises from a cup. */
+.steam {
+  animation: steam 3s ease-in-out infinite;
+}
+
+@keyframes steam {
+  0% { transform: translateY(8px); opacity: 0; }
+  40% { opacity: 0.9; }
+  100% { transform: translateY(-22px); opacity: 0; }
+}
+
+/* E-commerce: boxes drop into a shopping bag. */
+.box {
+  animation: drop 2.8s ease-in infinite;
+}
+
+@keyframes drop {
+  0% { transform: translateY(-50px); opacity: 0; }
+  15% { opacity: 1; }
+  70% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.35); opacity: 1; }
+}
+
+/* Rotating audience word in the section heading ("enterprise" -> "business" -> "personal"). */
+.wordSlot {
+  display: inline-grid;
+  vertical-align: baseline;
+  text-align: left;
+  overflow: clip;
+  padding-top: 0.06em;
+  margin-top: -0.06em;
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
+}
+
+.wordItem {
+  grid-area: 1 / 1;
+  display: inline-block;
+  will-change: transform, opacity;
+  animation: wordRoll 7.5s infinite;
+}
+
+@keyframes wordRoll {
+  0%, 26% {
+    transform: translateY(0);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  33.333% {
+    transform: translateY(115%);
+    opacity: 0;
+  }
+  34%, 92.667% {
+    transform: translateY(-115%);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graphic *,
+  .wordItem {
+    animation: none !important;
+  }
+
+  .wordItem:not(:first-child) {
+    display: none;
+  }
+
+  .chartLine {
+    stroke-dashoffset: 0;
+  }
+}

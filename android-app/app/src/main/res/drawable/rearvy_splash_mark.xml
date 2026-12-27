@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/rearvy_logo"
+    android:tint="@color/rearvy_launch_mark"
+    android:tintMode="multiply" />
