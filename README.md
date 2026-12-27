@@ -1,8 +1,33 @@
 ![Rearvy AI — open source chat, voice and task automation for web, desktop and Android](docs/images/rearvy.png)
 
-[Screenshots](#screenshots) · [Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Demos](#demos) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 **Rearvy AI** lets you type a request, talk to Maria, or give a recurring job to an AI assistant. In Rearvy, these assistants are called **Employees**. Each can have its own role and instructions.
+
+## Demos
+
+These silent recordings show Rearvy v0.1.53 on Android and Windows. Select a GIF to enlarge it, or [skip to still screenshots](#screenshots).
+
+### Maria voice
+
+Tap the phone icon to start a voice session. Watch Maria switch to **Listening**, then tap the red phone to hang up.
+
+[![Android chat switching from idle to Listening and back as a Maria voice session starts and ends](docs/images/maria-voice.gif)](docs/images/maria-voice.gif)
+
+<table>
+  <tr>
+    <th width="46%">Employees on Android</th>
+    <th width="54%">Computer control on Windows</th>
+  </tr>
+  <tr>
+    <td valign="top">Switch from <strong>Roster</strong> to <strong>Runs</strong> to see how a completed task compares booking dates against a group budget.</td>
+    <td valign="top">Use the mouse inside Rearvy’s Windows virtual machine. This manual demo checks the bill split in Calculator. 215 ÷ 4 comes to <strong>53.75</strong> each.</td>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/images/employees.gif"><img src="docs/images/employees.gif" width="100%" alt="The Employees roster switches to Runs, shows a completed budget comparison, then returns to the roster."></a></td>
+    <td valign="top"><a href="docs/images/computer-control.gif"><img src="docs/images/computer-control.gif" width="100%" alt="In the Computer panel, the pointer clicks 215 divided by 4 in Windows Calculator and the result is 53.75."></a></td>
+  </tr>
+</table>
 
 ## Screenshots
 
