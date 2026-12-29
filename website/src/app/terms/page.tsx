@@ -57,7 +57,7 @@ const sections: readonly TermsSection[] = [
   {
     id: "proprietary-software", title: "Software and intellectual property",
     paragraphs: [
-      "Rearvy source code is available under the MIT License, which permits commercial use, modification and redistribution subject to its notice requirements. Hosted services are governed by these terms. Third-party software and models retain their own licenses.",
+      "Rearvy-authored source code in releases identified as PolyForm Noncommercial 1.0.0 is available for noncommercial use, modification and redistribution subject to that license. Commercial use of newly licensed material requires separate permission from its rights holder. Permissions previously granted under MIT remain unaffected. Hosted services are governed separately by these terms. Third-party software and models retain their own licenses.",
       "You retain your rights in content you provide. You grant us the permissions needed to process that content to provide the service and carry out your instructions, as described in our Privacy Policy. You are responsible for having permission to use uploaded material and for checking the rights and accuracy of generated content before using or publishing it. AI output may not be unique or eligible for intellectual-property protection.",
     ],
   },
