@@ -137,7 +137,7 @@
   "description": "Rearvy is a private AI work operating system for connected data, research, approvals, and execution.",
   "keywords": [],
   "author": "Rearvy Inc.",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "homepage": "https://rearvy.com",
   "allowScripts": {
     "@firebase/util@1.12.1": true,
