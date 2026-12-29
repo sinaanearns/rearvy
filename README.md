@@ -1,6 +1,6 @@
-![Rearvy AI — open source chat, voice and task automation for web, desktop and Android](docs/images/rearvy.png)
+![Rearvy AI — source-available chat, voice and task automation for web, desktop and Android](docs/images/rearvy.png)
 
-[Demos](#demos) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Demos](#demos) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [PolyForm Noncommercial license](LICENSE)
 
 **Rearvy AI** lets you type a request, talk to Maria, or give a recurring job to an AI assistant. In Rearvy, these assistants are called **Employees**. Each can have its own role and instructions.
 
@@ -183,4 +183,6 @@ For an independent deployment, configure your own chat worker, Firebase project,
 
 Start with the [contribution guide](CONTRIBUTING.md). Report security issues privately using the [security policy](SECURITY.md).
 
-Rearvy code, including Employees and computer control, is available under the [MIT license](LICENSE). Commercial use is welcome. Keep the copyright and license notices when redistributing the software. Third-party components retain [their own licenses](NOTICE).
+Rearvy-authored source code and documentation in this release are [source-available under the PolyForm Noncommercial License 1.0.0](LICENSE). Personal projects, learning, noncommercial research, experimentation, modification and noncommercial redistribution are permitted subject to the license. Commercial use of newly licensed material requires a separate written license from the applicable rights holder. Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Third-party components retain [their own licenses](NOTICE).
+
+The earlier MIT-licensed snapshot remains available under [its original terms](https://github.com/sinaanearns/rearvy/blob/0055047e94e6c0e5a6dfa6f6af12c7deada4767a/LICENSE). This change does not revoke any rights already granted under MIT. Hosted Rearvy services are governed separately by their service terms.
