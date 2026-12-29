@@ -1,4 +1,5 @@
 Copyright (c) 2026 Rearvy Inc.
 
-Rearvy-authored software and accompanying documentation are licensed under MIT.
+Rearvy-authored software and accompanying documentation in this release are licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+Previously granted MIT permissions are unaffected; see https://github.com/sinaanearns/rearvy/blob/0055047e94e6c0e5a6dfa6f6af12c7deada4767a/LICENSE.
 Third-party components remain under their respective licenses. See third_party/agent-s/LICENSE, third_party/api-anything/LICENSE, third_party/nsis-stdutils/LICENSE and the notices supplied with the upstream agent-desktop submodule and dependencies.
