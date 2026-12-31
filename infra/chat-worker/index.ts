@@ -1,3 +1,4 @@
+import { removeWindowsNotice, windowsNoticeEvents } from "./windows-notice.ts";
 import { routeService } from "../../website/src/lib/integrations/chat-oauth.ts";
 import { recommendServices } from "../../website/src/lib/integrations/chat-services.ts";
 import {motionRequest, motionSkill} from "../../website/src/lib/motion/brief.ts";
@@ -424,9 +425,10 @@ export default {
     const size = Number(req.headers.get("content-length"));
     if (!size || size > 2100000) return error(413, "Send a smaller image or a shorter conversation.");
     const body = await req.json().catch(() => null) as {
-      messages?: unknown; chatId?: string; surface?: string; projectId?: string;
+      messages?: unknown; desktopPlatform?: string; chatId?: string; surface?: string; projectId?: string;
       giphyGifId?: unknown; giphyGifTitle?: unknown; timeZone?: string;
     } | null;
+    const noticeSeen = removeWindowsNotice(body);
     const messages = conversation(body?.messages);
     const last = Array.isArray(body?.messages) ? body.messages.at(-1) : null;
     const recording = last?.role === "user" ? recordedVoiceUrl(last.parts) : undefined;
@@ -513,6 +515,8 @@ export default {
         : {};
       const events = [
         {type: "start", messageId: turn, messageMetadata},
+        ...(!noticeSeen && interactive && !voiceRequested && !recording && !document && !staffing && !motionRequest(question)
+          ? windowsNoticeEvents(req, body, headers) : []),
         {type: "text-start", id}, {type: "text-delta", id, delta: response},
         {type: "text-end", id}, {type: "finish", finishReason: "stop"},
       ];
