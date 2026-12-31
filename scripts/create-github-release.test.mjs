@@ -84,3 +84,14 @@ for (const mode of ["success", "upload-failure", "resume"]) {
     }
   });
 }
+
+test("packaged Windows updates and release uploads use the public repository", () => {
+  const read = name => readFileSync(new URL(name, import.meta.url), "utf8");
+  const [provider] = JSON.parse(read("../desktop-app/package.json")).build.publish;
+  assert.deepEqual(provider, { provider: "github", owner: "sinaanearns", repo: "rearvy" });
+  const config = read("../desktop-app/app-update.yml");
+  for (const [key, value] of Object.entries(provider)) {
+    assert.match(config, new RegExp("^" + key + ": " + value + "$", "m"));
+  }
+  assert.match(read("./create-github-release.mjs"), /const DEFAULT_REPO = "rearvy";/);
+});

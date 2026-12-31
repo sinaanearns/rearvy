@@ -19,6 +19,6 @@ Submit changes under the [MIT license](LICENSE). Preserve notices for third-part
 
 Use the public main branch for contributions. Keep production configuration, customer data, signing material and build logs out of pull requests.
 
-Maintainers publish the signed build to the legacy update feed first so installed clients can still upgrade. Compare its files with the local signed build. In the release pull request, update the package versions, website download metadata and .github/windows.sha256 together. Include one SHA-256 and filename per asset in sha256sum format. Merging a changed checksum file publishes the verified files here. The workflow runs only on the official main branch and never executes downloaded binaries. It will not overwrite an existing release.
+Publish signed Windows installers and their update metadata directly to [Rearvy Releases](https://github.com/sinaanearns/rearvy/releases). Update the package versions, website download metadata and .github/windows.sha256 in the release pull request. Verify the installer signature locally before uploading. The release workflow verifies all seven published asset digests against the reviewed manifest.
 
-[Earlier Windows builds](https://github.com/sinaanearns/rearvy-desktop-releases/releases) remain available for existing installations.
+Version 0.1.59 moves Windows updates here. If an older installation cannot find updates, download [the latest Windows installer](https://github.com/sinaanearns/rearvy/releases/latest/download/RearvyUserSetup-x64.exe) and run it once.
