@@ -24,6 +24,17 @@ object ImageUtils {
         maxDimension: Int = 1440,
         quality: Int = 82
     ): EncodedImage? = withContext(Dispatchers.IO) {
+        val scaled = decodeScaled(context, uri, maxDimension) ?: return@withContext null
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        val width = scaled.width
+        val height = scaled.height
+        scaled.recycle()
+        val base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        EncodedImage("data:image/jpeg;base64,$base64", width, height)
+    }
+
+    internal fun decodeScaled(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
         val resolver = context.contentResolver
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { stream ->
@@ -31,7 +42,7 @@ object ImageUtils {
         }
         val origW = boundsOpts.outWidth
         val origH = boundsOpts.outHeight
-        if (origW <= 0 || origH <= 0) return@withContext null
+        if (origW <= 0 || origH <= 0) return null
 
         var sampleSize = 1
         while (max(origW / sampleSize, origH / sampleSize) > maxDimension * 2) {
@@ -41,10 +52,10 @@ object ImageUtils {
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
         val decoded = resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: return@withContext null
+        } ?: return null
 
         val maxSide = max(decoded.width, decoded.height)
-        val scaled = if (maxSide > maxDimension) {
+        return if (maxSide > maxDimension) {
             val ratio = maxDimension.toFloat() / maxSide.toFloat()
             val targetW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
             val targetH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
@@ -55,17 +66,5 @@ object ImageUtils {
             decoded
         }
 
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        val width = scaled.width
-        val height = scaled.height
-        scaled.recycle()
-
-        val base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        EncodedImage(
-            dataUrl = "data:image/jpeg;base64,$base64",
-            width = width,
-            height = height
-        )
     }
 }

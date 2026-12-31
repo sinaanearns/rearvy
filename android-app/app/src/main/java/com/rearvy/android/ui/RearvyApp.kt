@@ -1,8 +1,6 @@
 package com.rearvy.android.ui
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
@@ -108,7 +106,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.rearvy.android.data.model.ChatSummary
 import com.rearvy.android.RearvyApplication
 import com.rearvy.android.service.MariaOverlayService
@@ -255,16 +252,19 @@ fun RearvyApp(
         return
     }
 
+    var showVision by remember(appState.user?.uid, appState.baseUrl) { mutableStateOf(false) }
+    val sharing by com.rearvy.android.service.MariaVision.source.collectAsState()
+    LaunchedEffect(sharing) {
+        if (sharing == com.rearvy.android.service.MariaVision.Source.SCREEN) showVision = true
+    }
+    if (showVision) com.rearvy.android.ui.screens.MariaVisionDialog(mariaViewModel, mariaState) { showVision = false }
+
     val displayName = appState.dashboard?.userName
         ?.takeIf { it.isNotBlank() }
         ?: appState.user?.displayName?.takeIf { it.isNotBlank() }
         ?: appState.user?.email?.substringBefore('@')
         ?: "User"
     val userEmail = appState.user?.email
-    val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) mariaViewModel.startListening(appViewModel::refreshUsageAndAlerts)
-        else Toast.makeText(context, "Allow microphone access to call Maria.", Toast.LENGTH_SHORT).show()
-    }
     val initials = displayName
         .split(" ")
         .filter { it.isNotBlank() }
@@ -332,6 +332,7 @@ fun RearvyApp(
                     },
                     onOpenKnowledge = { showKnowledgeSheet = true },
                     onOpenAlerts = { showAlertsSheet = true },
+                    onOpenVision = { showVision = true },
                     onOpenDictationKeyboard = { currentRoute = RearvyRoute.SETTINGS },
                     onSignOut = appViewModel::signOut
                 )
@@ -358,22 +359,10 @@ fun RearvyApp(
             ) {
                 when (currentRoute) {
                     RearvyRoute.CHAT -> ChatScreen(
-                        employeeWorkspace = { WorkersScreen(workersState, workersViewModel) },
                         appState = appState,
                         chatState = chatState,
                         chatViewModel = chatViewModel,
                         mariaState = mariaState,
-                        onToggleCall = {
-                            focusManager.clearFocus(force = true)
-                            keyboardController?.hide()
-                            when {
-                                mariaState.isVoiceSessionActive -> mariaViewModel.cancelListening()
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                                    PackageManager.PERMISSION_GRANTED -> mariaViewModel.startListening(appViewModel::refreshUsageAndAlerts)
-                                else -> callPermission.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                        onOpenKnowledge = { showKnowledgeSheet = true },
                         onRefreshUsageAndAlerts = appViewModel::refreshUsageAndAlerts
                     )
 
@@ -566,7 +555,7 @@ fun RearvyApp(
         }
     }
 
-    // Workspace & Memory Sheet (opened from Topbar FolderOpen / Remember)
+    // Workspace & Memory Sheet (opened from the account menu)
     if (showKnowledgeSheet) {
         ModalBottomSheet(
             onDismissRequest = { showKnowledgeSheet = false },
@@ -811,6 +800,7 @@ private fun RearvyTopbar(
     onOpenDictationKeyboard: () -> Unit,
     onOpenKnowledge: () -> Unit,
     onOpenAlerts: () -> Unit,
+    onOpenVision: () -> Unit,
     onSignOut: () -> Unit
 ) {
     var profileMenuExpanded by remember { mutableStateOf(false) }
@@ -931,6 +921,10 @@ private fun RearvyTopbar(
                                 profileMenuExpanded = false
                                 onOpenKnowledge()
                             }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Maria Vision", fontSize = 13.sp) },
+                            onClick = { profileMenuExpanded = false; onOpenVision() }
                         )
                         DropdownMenuItem(
                             text = { Text("Keyboard dictation", fontSize = 13.sp) },

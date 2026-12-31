@@ -33,7 +33,7 @@ export type ChatModelApiKeySource =
   | "mistral"
   | "openrouter";
 export const CLAUDE_LINKED_MODEL_TIER = "claude-linked" as const;
-export type ChatModelTier = BuiltInChatModelTier | `custom:${string}` | typeof CLAUDE_LINKED_MODEL_TIER;
+export type ChatModelTier = BuiltInChatModelTier | `custom:${string}` | typeof CLAUDE_LINKED_MODEL_TIER | "desktop:claude" | "desktop:chatgpt";
 
 export type ChatModelOption = {
   id: ChatModelTier;
@@ -105,9 +105,9 @@ export const CHAT_MODEL_OPTIONS: Record<BuiltInChatModelTier, ChatModelOption> =
   "rearvy-general-5.5": {
     id: "rearvy-general-5.5",
     label: "Rearvy General 5.5",
-    description: "Google Gemma 4 31B for balanced general writing",
+    description: "Nemotron Lightning for balanced general writing",
     provider: "nvidia",
-    providerModel: NVIDIA_MODEL_IDS.gemma4_31B,
+    providerModel: NVIDIA_MODEL_IDS.nemotronLightning,
     visionProviderModel: NVIDIA_MODEL_IDS.nemotronOmni,
     apiKeySource: "gamma",
   },
@@ -131,9 +131,9 @@ export const CHAT_MODEL_OPTIONS: Record<BuiltInChatModelTier, ChatModelOption> =
   gamma: {
     id: "gamma",
     label: "Gamma",
-    description: "Gemma 4 31B (balanced)",
+    description: "Nemotron Lightning (balanced)",
     provider: "nvidia",
-    providerModel: NVIDIA_MODEL_IDS.gemma4_31B,
+    providerModel: NVIDIA_MODEL_IDS.nemotronLightning,
     visionProviderModel: NVIDIA_MODEL_IDS.nemotronOmni,
     apiKeySource: "gamma",
   },

@@ -4,11 +4,11 @@ import { ChevronRight, Puzzle, Smartphone } from "lucide-react";
 
 import browserExtension from "../../../../public/downloads/browser-extension.json";
 import {
-  MiniAndroidPhone,
   MiniBrowserRelayWindow,
   MiniBrowserWindow,
   MiniDesktopWindow,
 } from "@/components/public/download/download-mocks";
+import { MiniAndroidPhone } from "./mini-android-phone";
 import { PlatformDownloadButton } from "@/components/public/download/platform-download-button";
 import { SkyStage, type SkyTone } from "@/components/public/sky/sky-stage";
 import { skySectionHeadingClass as sectionHeadingClass } from "@/components/public/sky/styles";
@@ -21,6 +21,7 @@ function SurfaceCard({
   title,
   description,
   tone,
+  interactive = false,
   visualLabel,
   visual,
   action,
@@ -28,13 +29,14 @@ function SurfaceCard({
   title: string;
   description: ReactNode;
   tone: SkyTone;
+  interactive?: boolean;
   visualLabel: string;
   visual: ReactNode;
   action: ReactNode;
 }) {
   return (
     <article className="flex flex-col rounded-[12px] bg-[#1c1c1f] p-3">
-      <SkyStage tone={tone} label={visualLabel} className="rearvy-sky-stage-compact">
+      <SkyStage interactive={interactive} tone={tone} label={visualLabel} className="rearvy-sky-stage-compact">
         {visual}
       </SkyStage>
       <div className="flex flex-1 flex-col px-3 pb-3 pt-6">
@@ -43,6 +45,52 @@ function SurfaceCard({
         <div className="mt-auto pt-6">{action}</div>
       </div>
     </article>
+  );
+}
+
+function DesktopCard({ macAvailable }: { macAvailable: boolean }) {
+  return (
+    <SurfaceCard
+      title="Rearvy for desktop"
+      description="Local files, desktop tools, and browser work, with approval before anything important changes."
+      tone="dawn"
+      interactive
+      visualLabel="Example of Rearvy Chat opening a cloud computer beside the conversation, checking a sales dashboard and reporting last week’s revenue of $4,120."
+      visual={<MiniDesktopWindow />}
+      action={<PlatformDownloadButton variant="card" macAvailable={macAvailable} />}
+    />
+  );
+}
+
+function AndroidCard() {
+  return (
+    <SurfaceCard
+      title="Rearvy for Android"
+      description="Maria voice, Island approvals, and your full workspace on your phone, synced live with desktop and web."
+      tone="dusk"
+      visualLabel="Example Rearvy Chat on Android. Rearvy checks Calendar and Gmail to prepare a brief for a call with Maya."
+      interactive
+      visual={<MiniAndroidPhone />}
+      action={
+        <a
+          href="/download/android"
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-white/25 bg-black/20 px-6 text-[15px] font-medium text-white transition hover:border-white/45 hover:bg-white/[0.06]"
+        >
+          <Smartphone className="h-4 w-4" aria-hidden />
+          Get it on Google Play
+          <ChevronRight className="h-4 w-4" aria-hidden />
+        </a>
+      }
+    />
+  );
+}
+
+export function DeviceCards({ macAvailable }: { macAvailable: boolean }) {
+  return (
+    <div id="ai-devices" className="mx-auto mt-10 grid max-w-[1100px] grid-cols-1 gap-5 md:grid-cols-2">
+      <DesktopCard macAvailable={macAvailable} />
+      <AndroidCard />
+    </div>
   );
 }
 
@@ -58,14 +106,7 @@ export function EverywhereSection({ macAvailable }: { macAvailable: boolean }) {
       </p>
 
       <div className="mx-auto mt-16 grid max-w-[1180px] grid-cols-1 gap-5 md:grid-cols-2">
-        <SurfaceCard
-          title="Rearvy for desktop"
-          description="Local files, desktop tools, and browser work, with approval before anything important changes."
-          tone="dawn"
-          visualLabel="The Rearvy desktop app ready for a new request in the Store operations project."
-          visual={<MiniDesktopWindow />}
-          action={<PlatformDownloadButton variant="card" macAvailable={macAvailable} />}
-        />
+        <DesktopCard macAvailable={macAvailable} />
         <SurfaceCard
           title="Rearvy on the web"
           description="Nothing to install. Sign in from your browser and pick up where you left off."
@@ -82,23 +123,7 @@ export function EverywhereSection({ macAvailable }: { macAvailable: boolean }) {
             </Link>
           }
         />
-        <SurfaceCard
-          title="Rearvy for Android"
-          description="Maria voice, Island approvals, and your full workspace on your phone, synced live with desktop and web."
-          tone="dusk"
-          visualLabel="The Rearvy Android app showing the Maria Island notch and an approval card ready for review."
-          visual={<MiniAndroidPhone />}
-          action={
-            <a
-              href="/download/android"
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-white/25 bg-black/20 px-6 text-[15px] font-medium text-white transition hover:border-white/45 hover:bg-white/[0.06]"
-            >
-              <Smartphone className="h-4 w-4" aria-hidden />
-              Get it on Google Play
-              <ChevronRight className="h-4 w-4" aria-hidden />
-            </a>
-          }
-        />
+        <AndroidCard />
         <SurfaceCard
           title={browserExtension.name}
           description={
@@ -110,7 +135,8 @@ export function EverywhereSection({ macAvailable }: { macAvailable: boolean }) {
             </>
           }
           tone="dawn"
-          visualLabel="A Chrome tab paired with Rearvy Desktop through the Rearvy Browser Relay extension."
+          interactive
+          visualLabel="Browser Relay example. Rearvy filters a signed-in Chrome tab and finds 14 unfulfilled orders for review."
           visual={<MiniBrowserRelayWindow />}
           action={
             <a

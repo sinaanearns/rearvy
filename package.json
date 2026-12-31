@@ -1,6 +1,6 @@
 {
   "name": "rearvy2.0",
-  "version": "0.1.53",
+  "version": "0.1.58",
   "private": true,
   "scripts": {
     "agent-s:prepare": "node scripts/agent-s/prepare.mjs",
@@ -17,6 +17,9 @@
     "dev:web": "cd website && npm run dev",
     "predev:web": "node scripts/local-ai/start.cjs",
     "dev": "npm run dev:web",
+    "film:home": "node intro-video/render.cjs --film enterprise-film && node intro-video/narrate.cjs --film enterprise-film",
+    "film:home:stills": "node intro-video/render.cjs --film enterprise-film --stills",
+    "film:home:voiceover": "node intro-video/narrate.cjs --film enterprise-film",
     "dev:desktop": "cd desktop-app && npm run dev",
     "desktop:dev": "npm run dev:desktop",
     "dev:both": "node scripts/start-desktop-after-web.js",

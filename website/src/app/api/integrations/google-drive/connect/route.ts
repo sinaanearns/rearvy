@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
     // requested separately and read-only.
     const scopes = [
       "https://www.googleapis.com/auth/drive.file",
+      ...(request.nextUrl.searchParams.get("staffing") === "1" ? ["https://www.googleapis.com/auth/spreadsheets"] : []),
       "https://www.googleapis.com/auth/drive.readonly",
       "https://www.googleapis.com/auth/userinfo.email",
       "https://www.googleapis.com/auth/userinfo.profile",

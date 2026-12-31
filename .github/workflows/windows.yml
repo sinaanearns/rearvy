@@ -1,0 +1,41 @@
+name: Publish verified Windows release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/windows.sha256']
+permissions:
+  contents: write
+concurrency: publish-windows
+jobs:
+  publish:
+    if: github.repository == 'sinaanearns/rearvy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: sinaanearns/rearvy
+      SOURCE: sinaanearns/rearvy-desktop-releases
+    steps:
+      - name: Verify build assets before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          read_file() {
+            gh api "repos/$GH_REPO/contents/$1?ref=$GITHUB_SHA" --jq .content | base64 -d
+          }
+          version=$(read_file desktop-app/package.json | jq -er .version)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag=v$version
+          read_file .github/windows.sha256 > checksums
+          exe=RearvyUserSetup-x64
+          assets=(latest-windows.json latest.json latest.yml "$exe-$version.exe" "$exe-$version.exe.blockmap" "$exe.exe" "$exe.exe.blockmap")
+          diff -u <(printf '%s\n' "${assets[@]}" | sort) <(awk '{print $2}' checksums | sort)
+          gh release download "$tag" -R "$SOURCE" -p 'latest*' -p "$exe*.exe*"
+          sha256sum --strict --check checksums
+          cmp "$exe.exe" "$exe-$version.exe"
+          jq -e --arg v "$version" '.version == $v and .platform == "windows"' latest.json
+          gh release view "$tag" -R "$SOURCE" --json body --jq .body > notes
+          echo >> notes
+          echo 'The installer is the official Windows build. The source archive uses demo configuration and omits signing credentials.' >> notes
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Rearvy $version for Windows" --notes-file notes "${assets[@]}"

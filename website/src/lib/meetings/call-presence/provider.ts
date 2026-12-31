@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { Webhook } from "standardwebhooks";
 import { createServerLogger } from "@/lib/server-logger";
 import type { CallBotProviderId, CallSessionStatus } from "./types";
 
@@ -40,15 +41,32 @@ export type BotProviderCapabilities = {
   ttsConfigured: boolean;
 };
 
-function mapRemoteStatus(raw: string | undefined): CallSessionStatus {
+export function mapCallStatus(raw: string | undefined): CallSessionStatus | null {
   const state = (raw || "").toLowerCase();
+  if (state.startsWith("bot.")) {
+    switch (state) {
+      case "bot.joining_call": return "joining";
+      case "bot.in_waiting_room": return "in_waiting_room";
+      case "bot.in_call_recording":
+      case "bot.in_call_not_recording": return "in_call";
+      case "bot.call_ended": return "leaving"; // Wait for bot.done before summarizing.
+      case "bot.done": return "ended";
+      case "bot.fatal": return "failed";
+      default: return null;
+    }
+  }
+  if (state.includes("fail") || state.includes("error") || state.includes("fatal")) return "failed";
   if (state.includes("wait")) return "in_waiting_room";
+  if (state === "joined") return "in_call";
   if (state.includes("join") || state.includes("launch") || state.includes("ready")) return "joining";
   if (state.includes("in_call") || state.includes("recording") || state.includes("joined")) return "in_call";
   if (state.includes("leav")) return "leaving";
   if (state.includes("done") || state.includes("end") || state.includes("complete")) return "ended";
-  if (state.includes("fail") || state.includes("error") || state.includes("fatal")) return "failed";
-  return "joining";
+  return null;
+}
+
+function mapRemoteStatus(raw: string | undefined): CallSessionStatus {
+  return mapCallStatus(raw) ?? "joining";
 }
 
 /**
@@ -179,6 +197,10 @@ class AttendeeMeetingBotProvider implements MeetingBotProvider {
  * Managed Recall.ai v1 adapter for zero-ops Google Meet, Zoom, and Teams bots.
  */
 class RecallMeetingBotProvider implements MeetingBotProvider {
+  // Recall requires audio at creation for later output_audio calls. Start silently
+  // so Maria only speaks when asked (80 ms of 16 kHz mono silence, MP3).
+  private static readonly silentMp3 =
+    "//MoxAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVV//MoxDsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MoxHYAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MoxLEAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MoxMQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
   readonly id = "recall" as const;
 
   constructor(
@@ -212,7 +234,12 @@ class RecallMeetingBotProvider implements MeetingBotProvider {
         automatic_leave: {
           waiting_room_timeout: 600,
           noone_joined_timeout: 300,
-          everyone_left_timeout: 120,
+          everyone_left_timeout: { timeout: 120, activate_after: 0 },
+        },
+        automatic_audio_output: {
+          in_call_recording: {
+            data: { kind: "mp3", b64_data: RecallMeetingBotProvider.silentMp3 },
+          },
         },
         recording_config: input.webhookUrl
           ? {
@@ -221,7 +248,7 @@ class RecallMeetingBotProvider implements MeetingBotProvider {
                 {
                   type: "webhook",
                   url: input.webhookUrl,
-                  events: ["transcript.data", "bot.status_change"],
+                  events: ["transcript.data"],
                 },
               ],
             }
@@ -363,9 +390,25 @@ export function resolveMeetingBotProvider(
 export function verifyWebhookSignature(
   rawBody: string,
   signatureHeader: string | null,
-  secret: string | undefined
+  secret: string | undefined,
+  headers?: Headers
 ): boolean {
   if (!secret || !secret.trim()) return false;
+  const key = secret.trim();
+  if (key.startsWith("whsec_")) {
+    if (!headers) return false;
+    const prefix = headers.has("webhook-id") ? "webhook" : "svix";
+    try {
+      new Webhook(key).verify(rawBody, {
+        "webhook-id": headers.get(`${prefix}-id`) ?? "",
+        "webhook-timestamp": headers.get(`${prefix}-timestamp`) ?? "",
+        "webhook-signature": headers.get(`${prefix}-signature`) ?? "",
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   if (!signatureHeader || !signatureHeader.trim()) return false;
   const cleanedSig = signatureHeader.trim().replace(/^sha256=/i, "");
   const expected = createHmac("sha256", secret.trim()).update(rawBody, "utf8").digest("hex");
@@ -375,68 +418,4 @@ export function verifyWebhookSignature(
   return timingSafeEqual(expectedBuf, providedBuf);
 }
 
-/**
- * Synthesizes natural MP3 speech for Maria (Rearvy) to play into a live call.
- * Supports ElevenLabs (if ELEVENLABS_API_KEY is set) and OpenAI TTS (if OPENAI_API_KEY is set).
- */
-export async function synthesizeMariaSpeechMp3Base64(text: string): Promise<string | null> {
-  const spoken = text.trim().slice(0, 1200);
-  if (!spoken) return null;
-
-  const elevenKey = process.env.ELEVENLABS_API_KEY?.trim();
-  if (elevenKey) {
-    const voiceId = process.env.MARIA_ELEVENLABS_VOICE_ID?.trim() || "21m00Tcm4TlvDq8ikWAM";
-    try {
-      const res = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
-        {
-          method: "POST",
-          headers: {
-            "xi-api-key": elevenKey,
-            "Content-Type": "application/json",
-            Accept: "audio/mpeg",
-          },
-          body: JSON.stringify({
-            text: spoken,
-            model_id: "eleven_turbo_v2_5",
-          }),
-          signal: AbortSignal.timeout(15_000),
-        }
-      );
-      if (res.ok) {
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 0) return buf.toString("base64");
-      }
-    } catch (error) {
-      log.warn("ElevenLabs TTS failed, checking fallback:", error);
-    }
-  }
-
-  const openAiKey = process.env.OPENAI_API_KEY?.trim();
-  if (openAiKey) {
-    try {
-      const res = await fetch("https://api.openai.com/v1/audio/speech", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${openAiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini-tts",
-          voice: process.env.MARIA_OPENAI_VOICE?.trim() || "nova",
-          input: spoken,
-          response_format: "mp3",
-        }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (res.ok) {
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 0) return buf.toString("base64");
-      }
-    } catch (error) {
-      log.warn("OpenAI TTS failed:", error);
-    }
-  }
-
-  return null;
-}
+export { synthesizeMariaSpeechMp3Base64 } from "@/lib/voice/speech-synthesis";

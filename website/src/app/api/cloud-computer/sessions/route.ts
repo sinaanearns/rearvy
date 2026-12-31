@@ -48,6 +48,7 @@ export async function POST(request: NextRequest) {
     userId: auth.user.uid,
     task,
     strategy,
+    deferCommand: body.deferCommand === true,
   });
 
   if (!result.ok) {
@@ -57,5 +58,5 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true, session: result.session }, { status: 201 });
+  return NextResponse.json({ ok: true, session: result.session, commandDeferred: body.deferCommand === true }, { status: 201 });
 }

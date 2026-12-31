@@ -69,13 +69,16 @@ internal class MariaVoiceSession(
             var turn = 0
             while (true) {
                 onPhase(Phase.LISTENING)
-                val audio = captureVoiceTurn(onLevel) ?: run {
+                val local = LocalSpeech.enabled(context) ||
+                    (context.applicationContext as com.rearvy.android.RearvyApplication).container.mariaEngine.uiState.value.isOffline
+                val deviceText = if (local) LocalSpeech.listen(context, level = onLevel) else null
+                val audio = if (!local) captureVoiceTurn(onLevel) ?: run {
                     if (turn > 0) return
                     error("No speech detected. Check your microphone and try again.")
-                }
+                } else null
                 onPhase(Phase.THINKING)
                 onCaptureFinished?.invoke()
-                val text = repository.transcribeAudio(audio).getOrThrow().text.trim()
+                val text = deviceText ?: repository.transcribeAudio(checkNotNull(audio)).getOrThrow().text.trim()
                 check(text.isNotEmpty()) { "Maria couldn’t hear that clearly. Please try again." }
                 if (isMariaGoodbyePhrase(text)) return
                 onUserText(++turn, text)

@@ -14,11 +14,64 @@ import {
   requiresBotOnCall,
   runsPrivateBackground,
 } from "./types";
-import { verifyWebhookSignature } from "./provider";
+import { Webhook } from "standardwebhooks";
+import { mapCallStatus, resolveMeetingBotProvider, verifyWebhookSignature } from "./provider";
 import {
   MARIA_PRIVATE_BACKGROUND_SYSTEM,
   MARIA_PUBLIC_CALL_SYSTEM,
 } from "./brain";
+
+describe("Recall meeting participation", () => {
+  it("verifies signed deliveries and rejects changes, stale timestamps and unsigned fallback", () => {
+    const secret = "whsec_" + Buffer.alloc(32, 7).toString("base64");
+    const body = JSON.stringify({ event: "transcript.data" });
+    for (const prefix of ["webhook", "svix"]) {
+      for (const age of [0, 600]) {
+        const time = new Date(Date.now() - age * 1000);
+        const headers = new Headers({
+          [prefix + "-id"]: "msg_test",
+          [prefix + "-timestamp"]: String(Math.floor(time.getTime() / 1000)),
+          [prefix + "-signature"]: new Webhook(secret).sign("msg_test", time, body),
+        });
+        assert.equal(verifyWebhookSignature(body, null, secret, headers), age === 0);
+        assert.equal(verifyWebhookSignature(body + " ", null, secret, headers), false);
+      }
+    }
+    const legacy = createHmac("sha256", secret).update(body).digest("hex");
+    assert.equal(verifyWebhookSignature(body, legacy, secret), false);
+  });
+
+  it("waits for bot.done to finalize notes", () => {
+    assert.equal(mapCallStatus("bot.in_call_recording"), "in_call");
+    assert.equal(mapCallStatus("bot.call_ended"), "leaving");
+    assert.equal(mapCallStatus("bot.done"), "ended");
+    assert.equal(mapCallStatus("bot.fatal"), "failed");
+    assert.equal(mapCallStatus("bot.recording_permission_denied"), null);
+  });
+
+  it("enables on-demand audio and subscribes only to final transcript turns", async (t) => {
+    const key = process.env.RECALL_API_KEY;
+    t.after(() => {
+      if (key === undefined) delete process.env.RECALL_API_KEY;
+      else process.env.RECALL_API_KEY = key;
+    });
+    process.env.RECALL_API_KEY = "test";
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      const config = JSON.parse(String(init.body));
+      const audio = config.automatic_audio_output.in_call_recording.data;
+      assert.equal(audio.kind, "mp3");
+      assert.equal(Buffer.from(audio.b64_data, "base64")[0], 0xff);
+      assert.deepEqual(config.recording_config.realtime_endpoints[0].events, ["transcript.data"]);
+      return Response.json({ id: "test-bot" });
+    });
+    const provider = resolveMeetingBotProvider("recall");
+    assert.ok(provider);
+    await provider.joinCall({
+      sessionId: "test", meetingUrl: "https://zoom.us/j/123456789",
+      webhookUrl: "https://example.org/webhook", botDisplayName: "Maria (Rearvy)",
+    });
+  });
+});
 
 describe("Maria (Rearvy) call presence URL validation", () => {
   it("accepts valid Google Meet, Zoom, and Microsoft Teams HTTPS links", () => {

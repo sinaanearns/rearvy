@@ -160,6 +160,19 @@ class RearvyRepository(private val api: RearvyApiClient) {
         Unit
     }
 
+    suspend fun reactToMessage(chatId: String, messageId: String, reaction: String?): Result<Unit> = runCatching {
+        api.patchJson<JsonElement>(
+            "/api/dashboard/chats/${encode(chatId)}",
+            buildJsonObject {
+                put("action", "react")
+                put("messageId", messageId)
+                if (reaction != null) put("reaction", reaction)
+                else put("reaction", kotlinx.serialization.json.JsonNull)
+            }
+        )
+        Unit
+    }
+
     suspend fun getProjects(): Result<List<ProjectSummary>> = runCatching {
         val response = api.get<ProjectsListResponse>("/api/dashboard/projects")
         check(!response.fallback) { "Projects are temporarily unavailable" }
@@ -193,9 +206,10 @@ class RearvyRepository(private val api: RearvyApiClient) {
         giphyGifId: String? = null,
         giphyGifOnly: Boolean = false,
         giphyGifTitle: String? = null,
-        mariaFamiliarity: String? = null
+        mariaFamiliarity: String? = null,
+        historyReactions: List<String?> = emptyList()
     ): Flow<ChatStreamEvent> {
-        val payload = api.buildUserMessagesPayload(history, userMessage, imageBase64DataUrl, latestUserMessageId)
+        val payload = api.buildUserMessagesPayload(history, userMessage, imageBase64DataUrl, latestUserMessageId, historyReactions)
         return api.streamChat(
             chatId = chatId,
             projectId = projectId,
@@ -740,6 +754,9 @@ class RearvyRepository(private val api: RearvyApiClient) {
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
+    suspend fun loadVoiceNote(chatId: String, messageId: String): ByteArray =
+        api.getVoiceNote("/api/chat/voice-notes/${encode(chatId)}/${encode(messageId)}")
+
     private fun StoredMessageDto.toUi(): ChatMessageUi {
         val textBuilder = StringBuilder()
         val tools = mutableListOf<ToolCallUi>()
@@ -754,11 +771,13 @@ class RearvyRepository(private val api: RearvyApiClient) {
                     it.startsWith("data:image/gif;base64,")
             }
         }
-        val gifMetadata = metadata as? JsonObject
-        val giphyId = (gifMetadata?.get("giphyGifId") as? JsonPrimitive)?.content
+        val messageMetadata = metadata as? JsonObject
+        val giphyId = (messageMetadata?.get("giphyGifId") as? JsonPrimitive)?.content
             ?.takeIf(com.rearvy.android.data.model.giphyIdPattern::matches)
+        val userReaction = (messageMetadata?.get("userReaction") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        val assistantReaction = (messageMetadata?.get("assistantReaction") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
         val plainText = (content as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val storedText = if (giphyId != null && gifMetadata["giphyGifOnly"] == JsonPrimitive(true)) "" else
+        val storedText = if (giphyId != null && messageMetadata["giphyGifOnly"] == JsonPrimitive(true)) "" else
             textBuilder.toString().trim().ifEmpty { if (gif == null) plainText.trim() else "" }
         val (replyQuote, text) = if (role == "user") ChatReplyQuote.split(storedText) else null to storedText
 
@@ -772,7 +791,10 @@ class RearvyRepository(private val api: RearvyApiClient) {
             },
             gifDataUrl = gif,
             giphyGifId = giphyId,
-            replyQuote = replyQuote
+            replyQuote = replyQuote,
+            voiceNote = role == "assistant" && messageMetadata?.get("voiceNote") == JsonPrimitive(true),
+            userReaction = userReaction,
+            assistantReaction = assistantReaction
         )
     }
 

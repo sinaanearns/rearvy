@@ -74,6 +74,7 @@ log.debug("contextBridge available:", typeof contextBridge);
 log.debug("ipcRenderer available:", typeof ipcRenderer);
 
 contextBridge.exposeInMainWorld("electron", {
+  chatProvider: (payload) => ipcRenderer.invoke("desktop:chat-provider", payload),
   dictation: {
     ...(process.platform === "win32" ? {
       setNotchVisible: (visible) =>
@@ -231,6 +232,12 @@ contextBridge.exposeInMainWorld("electron", {
     revealInFolder: (filePath) =>
       ipcRenderer.invoke("desktop:system:reveal-in-folder", { filePath }),
     captureScreen: () => ipcRenderer.invoke("desktop:system:capture-screen"),
+    ...(process.platform === "win32" ? {
+      renderVoiceNote: (text) => ipcRenderer.invoke("desktop:system:render-voice-note", text),
+      transcribeOffline: (bytes) => ipcRenderer.invoke("desktop:windows:transcribe", bytes),
+      readDocument: (bytes) => ipcRenderer.invoke("desktop:windows:ocr", bytes),
+      deviceFact: (kind) => ipcRenderer.invoke("desktop:windows:device-fact", kind),
+    } : {}),
     openDevTools: () => ipcRenderer.invoke("desktop:open-devtools"),
   },
   browser: {

@@ -25,11 +25,16 @@ internal class VoiceTurnGate {
         samples++
         val threshold = if (samples < peaks.size) 0.015f else noiseThreshold()
         speechLevel = if (amplitude >= threshold) amplitude else 0f
+        // A delayed poll can skip every quiet frame between isolated peaks.
+        if (!heardSpeech && elapsedMs - lastSpeech > 300) voiced = 0
         if (speechLevel > 0f) {
             voiced++
             lastSpeech = elapsedMs
-        } else if (!heardSpeech && elapsedMs - lastSpeech > 300) voiced = 0
-        return elapsedMs >= 25_000 || if (heardSpeech) elapsedMs - lastSpeech >= 1100 else elapsedMs >= 10_000
+        }
+        if (elapsedMs >= 25_000) return true
+        if (heardSpeech) return elapsedMs - lastSpeech >= 1100
+        // Allow a word starting just before the silence deadline to reach three frames.
+        return elapsedMs >= 10_000 && (voiced == 0 || elapsedMs >= 10_300)
     }
 
     private fun noiseThreshold(): Float {

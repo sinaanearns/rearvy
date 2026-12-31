@@ -18,7 +18,7 @@ const downloadTargets = [
   path.join(rootDir, "public", "downloads"),
 ];
 const RELEASE_OWNER = "sinaanearns";
-const RELEASE_REPO = "rearvy-desktop-releases";
+const RELEASE_REPO = "rearvy";
 
 const productName = desktopPackageJson.build?.productName || "Rearvy";
 const version = desktopPackageJson.version || rootPackageJson.version;

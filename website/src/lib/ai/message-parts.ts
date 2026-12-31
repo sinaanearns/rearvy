@@ -1,3 +1,4 @@
+import { recordedVoiceUrl } from "@/lib/chat/voice-note";
 import { isSafeGeneratedMediaMimeType } from "@/lib/chat/generated-media-url";
 
 type UnknownRecord = Record<string, unknown>;
@@ -362,7 +363,9 @@ export function normalizeIncomingMessagesForModel(messages: unknown[]): unknown[
       return message;
     }
 
-    const normalizedParts = sourceParts.map((part) => normalizePartForModel(part));
+    const partsForModel = message.role === "user" && recordedVoiceUrl(sourceParts)
+      ? sourceParts.filter(part => part?.type !== "file") : sourceParts;
+    const normalizedParts = partsForModel.map((part) => normalizePartForModel(part));
     const alignedParts =
       message.role === "user"
         ? ensureImageTokenAlignment(normalizedParts)

@@ -8,10 +8,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import AiHomePage from "./ai/page";
 import BlogPage from "./blog/page";
 import ContactPage from "./contact/page";
-import HomePage from "./page";
+import { VideoStudioPreview } from "@/components/public/download/video-studio-preview";
+import LabsPage from "./labs/page";
 import { GUIDE_UPDATED_AT } from "@/lib/rearvy-knowledge/product-docs";
 import { BLOG_POSTS } from "@/lib/rearvy-labs/blog";
-import { EverywhereSection } from "@/components/public/download/everywhere-section";
+import { DeviceCards, EverywhereSection } from "@/components/public/download/everywhere-section";
 import { PlatformDownloadButton } from "@/components/public/download/platform-download-button";
 import { GET as getAndroidDownload } from "./download/android/route";
 
@@ -57,7 +58,7 @@ test("repository llms guide points to the live source with current review and qu
 });
 
 test("the Labs homepage invites visitors to download and sign up", () => {
-  const home = renderToStaticMarkup(createElement(HomePage));
+  const home = renderToStaticMarkup(createElement(LabsPage));
   const heroSection = home.match(/<section aria-labelledby="home-hero-heading"[^>]*>(.*?)<\/section>/)?.[1];
   assert.ok(heroSection, "home-hero-heading");
   assert.match(heroSection, /<a\b[^>]*href="\/download"[^>]*>Download Rearvy/);
@@ -67,11 +68,11 @@ test("the Labs homepage invites visitors to download and sign up", () => {
     assert.ok(section, headingId);
     assert.match(section, /<a\b[^>]*href="\/signup"[^>]*>Sign up</);
   }
-  assert.doesNotMatch(home, /sinaan030/);
+  assert.doesNotMatch(home, /to=developer%40example\.com/);
   assert.doesNotMatch(home, /enterprise only\. Contact/);
 });
 
-test("the Rearvy AI hero links to downloads and sign-up and the closing button links to the trial form", () => {
+test("the Rearvy AI hero links to downloads and sign-up and the closing button links to contact", () => {
   const ai = renderToStaticMarkup(createElement(AiHomePage));
   const hero = ai.match(/<section aria-labelledby="ai-hero-heading"[^>]*>(.*?)<\/section>/)?.[1];
   assert.ok(hero, "ai-hero-heading");
@@ -81,7 +82,15 @@ test("the Rearvy AI hero links to downloads and sign-up and the closing button l
 
   const closing = ai.match(/<section aria-labelledby="ai-final-heading"[^>]*>(.*?)<\/section>/)?.[1];
   assert.ok(closing, "ai-final-heading");
-  assert.match(closing, /<a\b[^>]*href="\/request-trial"[^>]*>Contact us for a trial/);
+  assert.match(closing, /<a\b[^>]*href="\/contact"[^>]*>Contact sales/);
+});
+
+test("Video Studio starts with a poster and defers loading the clip until it is visible", () => {
+  const html = renderToStaticMarkup(createElement(VideoStudioPreview));
+  assert.equal(html.match(/<video\b/g)?.length, 1);
+  assert.match(html, /poster="\/media\/video-studio.webp"/);
+  assert.doesNotMatch(html, /src=|autoplay|<button|carousel/i);
+  assert.equal(readFileSync(path.resolve("public/media/video-studio.mp4")).toString("ascii", 4, 8), "ftyp");
 });
 
 test("the Windows download hero omits the desktop access note and links to macOS when available", () => {
@@ -93,10 +102,12 @@ test("the Windows download hero omits the desktop access note and links to macOS
   assert.match(bothInstallers, /Also available for <a\b[^>]*>macOS<\/a>/);
 });
 
-test("the download hero links to Android and shows a locked iPhone and iPad option", () => {
+test("the download hero pairs Windows and Android and locks only the upcoming Apple mobile option", () => {
   const html = renderToStaticMarkup(createElement(PlatformDownloadButton, { macAvailable: false, showMobileOptions: true }));
+  assert.match(html, /data-platform="windows"[^>]*><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>Download for Windows<\/a><a href="\/download\/android"[^>]*>.*Download for Android<\/a>/);
   assert.equal(html.split('href="/download/android"').length - 1, 1);
-  assert.match(html, /<span\b[^>]*cursor-default[^>]*>.*iPhone and iPad · Coming soon<\/span>/);
+  assert.match(html, /<span\b[^>]*cursor-default[^>]*>.*lucide-lock.*iPhone and iPad · Coming soon<\/span>/);
+  assert.equal(html.match(/lucide-lock\b/g)?.length, 1);
 
   const response = getAndroidDownload();
   assert.equal(response.status, 307);
@@ -114,5 +125,26 @@ test("the download everywhere section renders desktop, web, Android, and Browser
   );
   assert.match(section, /href="\/download\/android"/);
   assert.match(section, /Get it on Google Play/);
+  assert.match(section, /Prep me for my call with Maya/);
+  assert.match(section, /Maya approved the designs/);
+  assert.match(section, /Pause chat animation/);
+  assert.match(section, /Pause cloud computer animation/);
+  assert.match(section, /Sales dashboard/);
+  assert.match(section, /Up 12% from the week before/);
+  assert.doesNotMatch(section, /Approve supplier quote/);
+  assert.match(section, /Pause Browser Relay animation/);
+  assert.match(section, /14 unfulfilled orders ready for review/);
   assert.match(section, /Download extension/);
+});
+
+test("the AI homepage pairs only the animated desktop and Android download cards", () => {
+  const html = renderToStaticMarkup(createElement(DeviceCards, { macAvailable: false }));
+  assert.deepEqual(
+    Array.from(html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g), match => match[1]),
+    ["Rearvy for desktop", "Rearvy for Android"],
+  );
+  assert.match(html, /Pause cloud computer animation/);
+  assert.match(html, /Pause chat animation/);
+  assert.match(html, /Download for Windows/);
+  assert.match(html, /href="\/download\/android"/);
 });

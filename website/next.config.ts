@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
   output: isDesktopBuild || isCloudflareBuild || isCloudRunBuild ? "standalone" : undefined,
   experimental: {
     esmExternals: true,
+    // Hosted vision may spend more than the default 30 seconds processing a frame
+    // before the chat worker sends response headers.
+    ...(isDesktopBuild ? { proxyTimeout: 90_000 } : {}),
   },
   productionBrowserSourceMaps: false,
   outputFileTracingRoot: isVercelBuild ? repoRoot : websiteRoot,
@@ -34,6 +37,8 @@ const nextConfig: NextConfig = {
     root: isVercelBuild ? repoRoot : websiteRoot,
   },
   serverExternalPackages: [
+    "pdfjs-dist",
+    "@napi-rs/canvas",
     "firebase-admin",
     "xlsx",
     "@browserbasehq/sdk",

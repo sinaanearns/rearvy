@@ -20,6 +20,14 @@ export const dailyAiUsageSchema = z.discriminatedUnion("status", [
     value.resetAt > value.measuredAt && value.resetAt - value.measuredAt <= 86_400_000 &&
     (value.remaining === 0 ? value.exhaustedBy !== null : value.exhaustedBy === null)),
   z.object({
+    status: z.literal("tracked"),
+    unit: z.literal("requests"),
+    used: count,
+    measuredAt: timestamp,
+    resetAt: timestamp,
+    remainingTokens: z.null(),
+  }).refine(value => value.resetAt > value.measuredAt && value.resetAt - value.measuredAt <= 86_400_000),
+  z.object({
     status: z.literal("unmetered"),
     unit: z.literal("requests"),
     measuredAt: timestamp,
@@ -59,6 +67,9 @@ export function formatDailyAiUsageAnswer(usage: DailyAiUsage, timeZone?: string)
   if (usage.status === "unmetered") {
     return "Rearvy is not applying its daily AI request allowance in this mode. A remaining daily token balance and daily reset are not tracked here.";
   }
+  if (usage.status === "tracked") {
+    return `Rearvy AI has handled ${usage.used.toLocaleString("en-US")} model ${usage.used === 1 ? "request" : "requests"} for you today. Your request count resets at ${formatDailyAiReset(usage.resetAt, timeZone)} (midnight UTC). Checking your usage does not use an AI request.`;
+  }
   const available = `You have ${usage.remaining.toLocaleString("en-US")} of ${usage.limit.toLocaleString("en-US")} daily AI ${usage.unit} available (${dailyAiUsagePercent(usage)}% left).`;
   const reset = `Your next reset is ${formatDailyAiReset(usage.resetAt, timeZone)}; the allowance resets at midnight UTC.`;
   const shared = usage.sharedLimited ? " The shared free AI allowance is limiting availability." : "";
@@ -69,6 +80,7 @@ export function formatDailyAiUsageAnswer(usage: DailyAiUsage, timeZone?: string)
 export function isDailyAiUsageQuestion(text: string): boolean {
   const question = text.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
   if (!question || question.length > 280) return false;
+  if (/^(?:rearvy )?(?:daily )?ai (?:usage|allowance|quota)[.!?]*$/.test(question)) return true;
   if (/\b(?:send|delete|create|schedule|book|move|merge|add|write|change|set|draft|summarize|analyse|analyze|find|search|open|execute|run|increase|decrease|remove|edit|reset my password)\b/.test(question)) return false;
   if (/\b(?:groq|openai|claude|codex|anthropic|assemblyai|provider|api key|billing|invoice|calendar|reminder)\b/.test(question)) return false;
   if (/\bwhat (?:is|are) (?:an? )?tokens?\b/.test(question)) return false;
@@ -85,6 +97,7 @@ export function isDailyAiUsageQuestion(text: string): boolean {
 export function dailyAiUsageSystemContext(usage: DailyAiUsage, timeZone?: string): string {
   const fact = usage.status === "limited"
     ? `Daily AI allowance as of ${new Date(usage.measuredAt).toISOString()}: ${usage.remaining}/${usage.limit} ${usage.unit} available (${dailyAiUsagePercent(usage)}% left), ${usage.used} ${usage.unit === "tokens" ? "used" : "started"} today; resets ${new Date(usage.resetAt).toISOString()} at midnight UTC (${formatDailyAiReset(usage.resetAt, timeZone)}).${usage.sharedLimited ? " Shared allowance limits availability." : ""} This includes the current started chat turn.`
+    : usage.status === "tracked" ? formatDailyAiUsageAnswer(usage, timeZone)
     : "The Rearvy daily AI request allowance is disabled in this mode; a daily balance/reset is not tracked.";
   const tokenNote = usage.status === "limited" && usage.unit === "tokens"
     ? "The daily allowance is counted in tokens."

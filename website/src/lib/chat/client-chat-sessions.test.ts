@@ -9,6 +9,7 @@ import {
 } from "./chat-activity-status";
 import {
   getChatSessionKey,
+  answerDeviceQuestion,
   getOrCreateChatClientSession,
   promoteChatClientSession,
   shouldContinueChatAutomatically,
@@ -16,6 +17,21 @@ import {
 } from "./client-chat-sessions";
 
 const headers = async () => ({});
+
+test("local answers stay in the original session and skip later network context", async t => {
+  const { session } = createSession("local-facts", "facts");
+  await answerDeviceQuestion(session.chat, "Battery level", async () => "54 percent");
+  assert.equal(session.chat.messages.length, 2);
+  assert.equal(session.chat.messages[1].metadata?.localDevice, true);
+  let payload = "";
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    payload = String(init.body);
+    return new Response(null, { status: 503 });
+  });
+  await session.chat.sendMessage({ text: "next question" });
+  assert.match(payload, /next question/);
+  assert.doesNotMatch(payload, /Battery level|54 percent/);
+});
 
 function createSession(chatId: string | null, suffix: string) {
   const key = getChatSessionKey({ chatId: chatId ?? `new-${suffix}`, projectId: null });

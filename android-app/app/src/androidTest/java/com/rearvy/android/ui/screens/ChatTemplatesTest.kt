@@ -45,7 +45,6 @@ class ChatTemplatesTest {
                         ChatMessageUi("assistant", "assistant", "", tools = listOf(approval))
                     )),
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -73,7 +72,6 @@ class ChatTemplatesTest {
                     appState = AppUiState(),
                     chatState = state.value.copy(isMariaWelcomeRevealed = modelState.isMariaWelcomeRevealed),
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -100,7 +98,7 @@ class ChatTemplatesTest {
             RearvyTheme {
                 ChatScreen(
                     appState = AppUiState(), chatState = state.value, chatViewModel = chat,
-                    onOpenKnowledge = {}, onRefreshUsageAndAlerts = {}
+                    onRefreshUsageAndAlerts = {}
                 )
             }
         }

@@ -409,6 +409,7 @@ async function requireAiAllowanceForBrowser(userId: string): Promise<ServiceErro
 }
 
 export async function startCloudComputerSession(params: {
+  deferCommand?: boolean;
   userId: string;
   task: string;
   strategy?: "goal-seeking" | "open-only";
@@ -474,6 +475,11 @@ export async function startCloudComputerSession(params: {
     });
     await saveSessionMeter(session.id, meter);
     scheduleIdleClose(session.id);
+
+    // Let the chat mount the live viewer before it submits the first command.
+    if (params.deferCommand) {
+      return serializeSessionForUser({ sessionId: session.id, userId: params.userId, includeLiveView: true });
+    }
 
     try {
       const snapshot = await runBrowserbaseStagehandCommand({
@@ -543,6 +549,13 @@ export async function sendCloudComputerCommand(params: {
     return { ok: false, error: "Command required.", code: 400 } as ServiceError;
   }
 
+  const session = await getCloudComputerSession(params.sessionId);
+  if (!session) {
+    return { ok: false, error: "Session not found.", code: 404 } as ServiceError;
+  }
+  if (session.user_id !== params.userId) {
+    return { ok: false, error: "Unauthorized.", code: 403 } as ServiceError;
+  }
   if (requiresUnsupportedCloudComputerAuth(command)) {
     await updateCloudComputerSession(params.sessionId, {
       status: "login_required",
@@ -555,14 +568,6 @@ export async function sendCloudComputerCommand(params: {
       code: 400,
       status: "login_required",
     } as ServiceError;
-  }
-
-  const session = await getCloudComputerSession(params.sessionId);
-  if (!session) {
-    return { ok: false, error: "Session not found.", code: 404 } as ServiceError;
-  }
-  if (session.user_id !== params.userId) {
-    return { ok: false, error: "Unauthorized.", code: 403 } as ServiceError;
   }
 
   const configResult = requireCloudComputerConfig();

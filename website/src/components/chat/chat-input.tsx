@@ -3,10 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useRef, useEffect, useState } from "react";
+import { VoiceNoteBubble } from "./voice-note-bubble";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@/components/ui/dropdown-menu";
-import { authFetch } from "@/components/work/slaves/slave-api";
-import { chatApi } from "@/lib/chat/chat-api";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { MAX_VOICE_NOTE_BYTES } from "@/lib/chat/voice-note";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ArrowUp,
@@ -17,6 +17,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { staffingIntent } from "@/lib/manpower/routing";
 import { selectChatAttachmentFiles } from "@/lib/chat/attachment-intake";
 import {
   MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
@@ -45,11 +46,14 @@ import {
   getLocalVoiceFailureMessage,
   hasLocalVoiceCapturePrimitives,
   transcribeWithLocalVoice,
+  isWindowsOfflineSpeech,
   type LocalVoiceDebugMetadata,
 } from "@/lib/audio/local-transcription";
 import { AssemblyAiLiveTranscriptSession } from "@/lib/voice/assemblyai-live-transcript";
 import { createClientLogger } from "@/lib/client-diagnostics";
 import { toast } from "sonner";
+import { useWindowsVision } from "./windows-vision";
+import { hostedDocumentPrompt, isPdfAttachment, readAttachmentText } from "@/lib/desktop/chat-perception";
 import { useAuth } from "@/components/auth-provider";
 import { useDailyAiUsage } from "@/app/dictation-overlay/use-daily-ai-usage";
 import { MariaUsageRing } from "@/app/dictation-overlay/notch/maria-usage-ring";
@@ -61,7 +65,7 @@ interface ChatInputProps {
   sentHistory?: string[];
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
-  onSend: (text: string, files?: File[]) => void;
+  onSend: (text: string, files?: File[], attachmentText?: string) => void;
   isLoading: boolean;
   queuedMessageCount: number;
   onStop: () => void;
@@ -178,6 +182,11 @@ function getDataTransferItemEntry(item: DataTransferItem): BrowserFileSystemEntr
   return isBrowserFileSystemEntry(entry) ? entry : null;
 }
 
+function RecordedNoteDraft({ file, transcript }: { file: File; transcript: string }) {
+  const load = useCallback(async () => file, [file]);
+  return <VoiceNoteBubble load={load} transcript={transcript} />;
+}
+
 function createPendingFile(file: File): PendingFile {
   const hasImagePreview = isSafeGeneratedMediaMimeType(file.type, "image");
 
@@ -288,20 +297,8 @@ export function ChatInput({
   onSpeedChange,
 }: ChatInputProps) {
   const { user } = useAuth();
-  const hostedChat = process.env.NEXT_PUBLIC_REARVY_EDGE_CHAT === "1" || process.env.NEXT_PUBLIC_DESKTOP_BUILD === "true";
-  const [showEmployees, setShowEmployees] = useState(false);
-  const [employees, setEmployees] = useState<{id:string; name:string}[] | null>();
-  useEffect(() => {
-    if (!showEmployees) return;
-    const controller = new AbortController();
-    const path = process.env.NEXT_PUBLIC_REARVY_EDGE_CHAT === "1"
-      ? chatApi("/api/work/coworkers") : "/api/chat/employees";
-    authFetch(path, { signal: controller.signal }).then(({ coworkers }) => {
-      if (!controller.signal.aborted) setEmployees(Array.isArray(coworkers)
-        ? coworkers.filter(row => typeof row?.id === "string" && typeof row?.name === "string") : null);
-    }).catch(() => { if (!controller.signal.aborted) setEmployees(null); });
-    return () => { controller.abort(); setEmployees(undefined); };
-  }, [showEmployees, user?.uid]);
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const { state: dailyUsageState, refresh: refreshDailyUsage } = useDailyAiUsage(user?.uid ?? null);
   const wasLoadingRef = useRef(isLoading);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -322,6 +319,7 @@ export function ChatInput({
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const recordingNote = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<BlobPart[]>([]);
@@ -572,7 +570,7 @@ export function ChatInput({
     mediaStreamRef.current = null;
   }, []);
 
-  const finishLocalVoiceRecording = useCallback(async (blob: Blob, metadata: LocalVoiceDebugMetadata) => {
+  const finishLocalVoiceRecording = useCallback(async (blob: Blob, metadata: LocalVoiceDebugMetadata, offline: boolean) => {
     const captureSession = captureSessionRef.current;
     if (!captureSession) return;
     if (!blob.size || blob.size < LOCAL_VOICE_MIN_AUDIO_BYTES) {
@@ -595,7 +593,8 @@ export function ChatInput({
           ...metadata,
           audioBytes: blob.size,
           mimeType: blob.type || metadata.mimeType,
-        }
+        },
+        { offline }
       );
 
       if (captureSessionRef.current !== captureSession) return;
@@ -605,6 +604,15 @@ export function ChatInput({
         return;
       }
 
+      if (recordingNote.current) {
+        const type = blob.type.split(";")[0].toLowerCase();
+        if (blob.size > MAX_VOICE_NOTE_BYTES || !["audio/webm", "audio/ogg", "audio/mp4"].includes(type)) {
+          setVoiceStatus(null);
+          setVoiceError("Couldn’t attach this recording. Try a shorter voice note.");
+          return;
+        }
+        setSelectedFiles([createPendingFile(new File([blob], "Rearvy-voice-note", {type}))]);
+      }
       applyFinalTranscript(transcript);
       setVoiceStatus(null);
       setVoiceError(null);
@@ -649,7 +657,8 @@ export function ChatInput({
     }
   };
 
-  const startLocalVoiceRecording = async () => {
+  const startLocalVoiceRecording = async (asNote = false) => {
+    recordingNote.current = asNote;
     if (typeof navigator.mediaDevices?.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
       setVoiceStatus(null);
       setVoiceError("Microphone recording is not available.");
@@ -672,7 +681,8 @@ export function ChatInput({
       }
       mediaStreamRef.current = stream;
       const recorder = createAudioRecorder(stream);
-      const hasLiveTranscript = startLiveSpeechRecognition();
+      const offline = isWindowsOfflineSpeech();
+      const hasLiveTranscript = !offline && startLiveSpeechRecognition();
       const requestId = createVoiceRequestId();
       audioChunksRef.current = [];
       mediaRecorderRef.current = recorder;
@@ -708,7 +718,7 @@ export function ChatInput({
         voiceRecordingRequestIdRef.current = "";
         setIsRecording(false);
         stopRecordingTracks();
-        void finishLocalVoiceRecording(blob, metadata);
+        void finishLocalVoiceRecording(blob, metadata, offline);
       };
 
       recorder.start();
@@ -716,12 +726,12 @@ export function ChatInput({
       setVoiceStatus(getVoiceListeningStatus(hasLiveTranscript));
       // Web Speech is not running for this recording (missing constructor or a
       // failed start); stream the microphone to AssemblyAI for the preview.
-      if (!hasLiveTranscript) {
+      if (!offline && !hasLiveTranscript) {
         startLiveFallbackTranscript(stream);
       }
       recordingTimeoutRef.current = window.setTimeout(
         stopLocalVoiceRecording,
-        LOCAL_VOICE_MAX_RECORDING_MS
+        asNote ? 30_000 : LOCAL_VOICE_MAX_RECORDING_MS
       );
     } catch (error) {
       if (captureSessionRef.current !== captureRequest) return;
@@ -793,7 +803,7 @@ export function ChatInput({
       return;
     }
 
-    if (!recognitionRef.current) {
+    if (isWindowsOfflineSpeech() || !recognitionRef.current) {
       setVoiceError("Voice input is not supported in this browser.");
       return;
     }
@@ -822,15 +832,20 @@ export function ChatInput({
       return;
     }
 
+    if ((recordingNote.current && (isRecording || isTranscribing)) || selectedFilesRef.current.some(item => item.file.name === "Rearvy-voice-note")) {
+      toast.error("Send or remove the voice note before adding another attachment.");
+      return;
+    }
     const { accepted, rejected } = selectChatAttachmentFiles(
       files,
-      selectedFilesRef.current.length
+      selectedFilesRef.current.length,
+      staffingIntent(inputValueRef.current) ? 400 : MAX_CHAT_ATTACHMENTS_PER_MESSAGE
     );
 
     const oversized = rejected.find((item) => item.reason === "size");
     if (oversized) {
       toast.error(
-        `${oversized.file.name || "Attachment"} is larger than ${formatChatAttachmentSize(MAX_CHAT_ATTACHMENT_SIZE_BYTES)}.`
+        `${oversized.file.name || "Attachment"} is larger than ${formatChatAttachmentSize(MAX_CHAT_ATTACHMENT_SIZE_BYTES)}.${oversized.file.type.startsWith("video/") ? " Send /motion, then select your video locally." : ""}`
       );
     }
 
@@ -886,10 +901,63 @@ export function ChatInput({
     });
   };
 
-  const submitCurrentMessage = () => {
+  const vision = useWindowsVision();
+  const pendingScan = useRef<AbortController | null>(null);
+  const [scanning, setScanning] = useState(false);
+  useEffect(() => () => pendingScan.current?.abort(), []);
+  const pickAttachments = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (event.currentTarget === imagePicker.current) {
+      const images = files.filter(file => isSafeGeneratedMediaMimeType(file.type, "image"));
+      if (images.length !== files.length) toast.error("Choose a JPEG, PNG, WebP, GIF or AVIF image.");
+      appendFiles(images);
+    } else {
+      appendFiles(files);
+    }
+  };
+
+  const submitCurrentMessage = async () => {
+    if (pendingScan.current) return;
+    if (recordingNote.current && (isRecording || isTranscribing)) return;
+    if (!input.trim() && selectedFiles.some(item => item.file.name === "Rearvy-voice-note")) return;
     if (input.trim() || selectedFiles.length > 0) {
+      const files = selectedFiles.map(f => f.file);
+      let attachmentText = "";
+      const read = window.electron?.system?.readDocument;
+      if (files.length > MAX_CHAT_ATTACHMENTS_PER_MESSAGE && !staffingIntent(input)) {
+        toast.error("Use /manpower to process a staffing batch.");
+        return;
+      }
+      if (files.length && read && !staffingIntent(input)) {
+        const task = new AbortController();
+        pendingScan.current = task;
+        setScanning(true);
+        try {
+          attachmentText = await readAttachmentText(files, input.trim(), read, task.signal);
+          if (task.signal.aborted || inputValueRef.current !== input || selectedFilesRef.current !== selectedFiles) return;
+          if (files.some(isPdfAttachment) && (process.env.NEXT_PUBLIC_DESKTOP_BUILD === "true" || process.env.NEXT_PUBLIC_REARVY_EDGE_CHAT === "1")) {
+            hostedDocumentPrompt(input, attachmentText);
+          }
+        } catch (error) {
+          if (!task.signal.aborted) toast.error(error instanceof Error ? error.message : "Could not read this document.");
+          return;
+        } finally {
+          pendingScan.current = null;
+          if (!task.signal.aborted) setScanning(false);
+        }
+      }
+      if (!files.length && vision.needsCamera(input)) {
+        if (isRecording || isTranscribing || isLoading) {
+          toast.error("Finish recording or sending before using the camera.");
+          return;
+        }
+        const frame = await vision.capture();
+        if (!frame || inputValueRef.current !== input || selectedFilesRef.current.length) return;
+        files.push(frame);
+      }
       historyIndexRef.current = -1;
-      onSend(input, selectedFiles.map((f) => f.file));
+      onSend(input, files, attachmentText);
       selectedFiles.forEach(revokePendingFilePreview);
       selectedFilesRef.current = [];
       setSelectedFiles([]);
@@ -1054,7 +1122,8 @@ export function ChatInput({
     });
   };
 
-  const hasDraft = input.trim().length > 0 || selectedFiles.length > 0;
+  const hasDraft = !(recordingNote.current && (isRecording || isTranscribing)) &&
+    (input.trim().length > 0 || selectedFiles.some(item => item.file.name !== "Rearvy-voice-note"));
   const workspaceLabel = getWorkspaceScopeLabel(workspaceScope);
   const hasWorkspaceScope = Boolean(workspaceScope?.path?.trim());
 
@@ -1069,12 +1138,16 @@ export function ChatInput({
         className="@container relative mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-2"
       >
 
+        {vision.panel}
+        {scanning && <span role="status" className="text-sm text-muted-foreground">Reading attachments on this PC…</span>}
         {/* File Previews */}
         {selectedFiles.length > 0 && (
           <div className="flex flex-wrap gap-2 pb-2">
             {selectedFiles.map((file) => (
               <div key={file.id} className="relative group animate-in fade-in zoom-in duration-200">
-                {file.preview ? (
+                {file.file.name === "Rearvy-voice-note" ? (
+                  <RecordedNoteDraft file={file.file} transcript={input} />
+                ) : file.preview ? (
                   <div className="h-16 w-16 overflow-hidden rounded-[8px] border border-border bg-muted">
                     <Image
                       src={file.preview}
@@ -1094,6 +1167,7 @@ export function ChatInput({
                 )}
                 <button
                   type="button"
+                  aria-label={`Remove ${file.file.name === "Rearvy-voice-note" ? "voice note" : file.file.name}`}
                   onClick={() => removeFile(file.id)}
                   className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-[8px] border border-background bg-red-500 text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
                 >
@@ -1106,47 +1180,24 @@ export function ChatInput({
 
         {/* Input Area */}
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 @3xl:flex-nowrap @3xl:items-end rounded-[8px] border border-border/70 bg-card/85 p-1.5 shadow-sm shadow-slate-950/[0.04] backdrop-blur-xl sm:gap-2 sm:p-2">
-          <DropdownMenu onOpenChange={open => { if (!open) setShowEmployees(false); }}>
+          <input ref={imagePicker} hidden multiple type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif" onChange={pickAttachments} />
+          <input ref={filePicker} hidden multiple type="file" onChange={pickAttachments} />
+          <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="icon" aria-label="Chat tools">
                 <Plus className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" onCloseAutoFocus={(event) => {
+            <DropdownMenuContent className="bg-black text-white" align="start" onCloseAutoFocus={(event) => {
               event.preventDefault();
               textareaRef.current?.focus();
             }}>
-              {hostedChat && (
-                <DropdownMenuSub open={showEmployees} onOpenChange={setShowEmployees}>
-                  <DropdownMenuSubTrigger>Employees</DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {!employees?.length && <DropdownMenuItem disabled>
-                      {employees === undefined ? "Loading…" : employees === null ? "Roster unavailable" : "No employees yet"}
-                    </DropdownMenuItem>}
-                    {employees?.map(({ id, name }) => {
-                      const unique = employees.filter(row => row.name.toLowerCase() === name.toLowerCase()).length === 1;
-                      const target = unique && !/[:\n]| to /i.test(name) ? name : id;
-                      return (
-                        <DropdownMenuItem key={id} onSelect={() => showHistoryEntry("@" + target + ": " + input)}>
-                          {unique ? name : name + " · " + id.slice(0, 8)}
-                        </DropdownMenuItem>
-                      );
-                    })}
-                    <DropdownMenuItem onSelect={() => showHistoryEntry("/hire " + input)}>Add employee</DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
-              {(hostedChat ? [
-                ["Computer research", "/computer research "],
-                ["Make PDF", "/pdf "], ["Trading", "/trade "], ["All tools", "/tools "],
-              ] : [
-                ["Employees", "List my employees "], ["Computer", "Use my computer to "],
-                ["Make PDF", "Create a PDF about "], ["Trading", "Get a trading opinion for "],
-              ]).map(([label, prefix]) => (
-                <DropdownMenuItem key={label} onSelect={() => showHistoryEntry(prefix + input)}>
-                  {label}
-                </DropdownMenuItem>
-              ))}
+              <DropdownMenuItem onSelect={() => imagePicker.current?.click()}>
+                <span aria-hidden="true">🖼️</span> Attach image
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => filePicker.current?.click()}>
+                <span aria-hidden="true">📎</span> Attach a file
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           {/* Voice to text button */}
@@ -1198,6 +1249,7 @@ export function ChatInput({
 
           {model && onModelChange && (
             <ModelSelectorMenu
+              desktopProviders
               model={model}
               onModelChange={onModelChange}
               effort={effort}

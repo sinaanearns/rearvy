@@ -147,12 +147,13 @@ export function resolveDriveReadStrategy(mimeType: string) {
 export async function getValidDriveToken(
   userId: string,
   /** Names one of several Google accounts; the default account otherwise. */
-  accountHint?: string | null
+  accountHint?: string | null,
+  integrationId?: string
 ): Promise<string | null> {
   const db = adminDb;
   const providers = ["google_drive", "gmail"];
   for (const provider of providers) {
-    const doc = await resolveAccountDoc(db, userId, provider, { accountHint: accountHint ?? null });
+    const doc = await resolveAccountDoc(db, userId, provider, { accountHint: accountHint ?? null, integrationId });
     if (!doc) continue;
 
     const integration = doc.data();

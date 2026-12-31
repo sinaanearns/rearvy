@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit
 sealed class ChatStreamEvent {
     data class Started(val chatId: String?, val messageId: String?) : ChatStreamEvent()
     data class TextDelta(val delta: String) : ChatStreamEvent()
+    data class UserReaction(val userMessageId: String?, val reaction: String) : ChatStreamEvent()
     data class ToolInput(
         val toolCallId: String,
         val toolName: String,
@@ -43,7 +44,7 @@ sealed class ChatStreamEvent {
         val toolCallId: String,
         val output: JsonElement?
     ) : ChatStreamEvent()
-    data class Finished(val chatId: String?) : ChatStreamEvent()
+    data class Finished(val chatId: String?, val voiceNote: Boolean = false) : ChatStreamEvent()
     data class Error(val message: String) : ChatStreamEvent()
 }
 
@@ -106,15 +107,16 @@ class RearvyApiClient(
         val origin = baseUrl()
         val route = path.substringBefore('?')
         val hosted = when (route) {
-            "/api/chat", "/api/phone-plan", "/api/dashboard/chats", "/api/dashboard/projects",
+            "/api/chat", "/api/manpower", "/api/phone-plan", "/api/dashboard/chats", "/api/dashboard/projects",
             "/api/integrations/connected", "/api/integrations/claude",
-            "/api/assistant/alerts", "/api/audio/transcribe",
+            "/api/assistant/alerts", "/api/audio/transcribe", "/api/ai/usage",
             "/api/knowledge", "/api/knowledge/search", "/api/memories",
             "/api/insights/overview", "/api/automations", "/api/cloud-computer/sessions",
             "/api/work/coworkers", "/api/work/missions", "/api/work/missions/kill-switch",
             "/api/work/runs", "/api/work/tasks", "/api/work/pairing" -> true
             else -> route.matches(Regex("/api/(automations/[a-zA-Z0-9_-]+/run|work/(coworkers/[a-zA-Z0-9_-]+/(start|instruct)|missions/[a-zA-Z0-9_-]+/run))")) ||
-                route.startsWith("/api/dashboard/chats/") || route.startsWith("/api/assistant/alerts/")
+                route.startsWith("/api/dashboard/chats/") || route.startsWith("/api/assistant/alerts/") ||
+                route.startsWith("/api/chat/voice-notes/")
         }
         return if (origin == RearvyConfigStore.PROD_URL && hosted) {
             "https://rearvy-chat.sinaan030.workers.dev$path"
@@ -127,6 +129,31 @@ class RearvyApiClient(
             .get()
             .build()
         executeJson(request)
+    }
+
+    suspend fun getVoiceNote(path: String): ByteArray = suspendCancellableCoroutine { continuation ->
+        val call = client.newCall(Request.Builder().url(endpoint(path)).get().build())
+        call.timeout().timeout(40, TimeUnit.SECONDS)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWith(Result.failure(e))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                continuation.resumeWith(runCatching {
+                    response.use {
+                        val body = it.body
+                        if (!it.isSuccessful || body == null || body.contentType()?.toString() != "audio/mpeg") {
+                            throw IOException("Voice note unavailable.")
+                        }
+                        val source = body.source()
+                        if (source.request(512L * 1024 + 1) || source.exhausted()) throw IOException("Invalid voice note.")
+                        source.readByteArray()
+                    }
+                })
+            }
+        })
     }
 
     suspend inline fun <reified T> postJson(path: String, body: JsonElement): T =
@@ -156,6 +183,28 @@ class RearvyApiClient(
             .build()
         executeJson(request)
     }
+
+    suspend fun uploadStaffingFile(name: String, bytes: ByteArray, prompt: String, batch: String): String = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("prompt", prompt)
+            .addFormDataPart("batch", batch)
+            .addFormDataPart("file", name, bytes.toRequestBody("application/octet-stream".toMediaType()))
+            .build()
+        val result = executeJson<JsonObject>(Request.Builder().url(endpoint("/api/manpower")).post(body).build())
+        result.getValue("file").jsonPrimitive.content
+    }
+
+    suspend fun saveStaffingFile(input: JsonObject, resolver: android.content.ContentResolver, uri: android.net.Uri) =
+        withContext(Dispatchers.IO) {
+            val body = input.toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder().url(endpoint("/api/manpower")).post(body).build()
+            client.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "This file is unavailable. Check your permissions." }
+                checkNotNull(resolver.openOutputStream(uri)).use { output ->
+                    checkNotNull(response.body).byteStream().copyTo(output)
+                }
+            }
+        }
 
     suspend fun postMultipartAudio(path: String, wavBytes: ByteArray, fileName: String = "rearvy-voice.wav"): String {
         val body = MultipartBody.Builder()
@@ -272,6 +321,7 @@ class RearvyApiClient(
 
                     val reader = BufferedReader(source)
                     var lastChatId = chatId
+                    var voiceNote = false
                     var terminalEmitted = false
                     try {
                         var line: String?
@@ -284,7 +334,7 @@ class RearvyApiClient(
                             if (dataStr == "[DONE]") {
                                 if (!terminalEmitted) {
                                     terminalEmitted = true
-                                    trySend(ChatStreamEvent.Finished(lastChatId))
+                                    trySend(ChatStreamEvent.Finished(lastChatId, voiceNote))
                                 }
                                 break
                             }
@@ -300,6 +350,12 @@ class RearvyApiClient(
                             }
                             if (!metaChatId.isNullOrBlank()) {
                                 lastChatId = metaChatId
+                            }
+                            if (metadata?.get("voiceNote") == JsonPrimitive(true)) voiceNote = true
+                            val userMsgReaction = (metadata?.get("userMessageReaction") as? JsonPrimitive)?.content
+                            if (!userMsgReaction.isNullOrBlank()) {
+                                val targetUserMsgId = (metadata["userMessageId"] as? JsonPrimitive)?.content
+                                trySend(ChatStreamEvent.UserReaction(targetUserMsgId, userMsgReaction))
                             }
 
                             when (eventType) {
@@ -332,14 +388,14 @@ class RearvyApiClient(
                                 "finish" -> {
                                     if (!terminalEmitted) {
                                         terminalEmitted = true
-                                        trySend(ChatStreamEvent.Finished(lastChatId))
+                                        trySend(ChatStreamEvent.Finished(lastChatId, voiceNote))
                                     }
                                 }
                             }
                         }
                         if (!terminalEmitted && !call.isCanceled()) {
                             terminalEmitted = true
-                            trySend(ChatStreamEvent.Finished(lastChatId))
+                            trySend(ChatStreamEvent.Finished(lastChatId, voiceNote))
                         }
                     } catch (e: Exception) {
                         if (!call.isCanceled()) {
@@ -360,9 +416,11 @@ class RearvyApiClient(
         history: List<Pair<String, String>>,
         latestUserText: String,
         imageBase64DataUrl: String? = null,
-        latestUserMessageId: String? = null
+        latestUserMessageId: String? = null,
+        historyReactions: List<String?> = emptyList()
     ): JsonArray = buildJsonArray {
-        history.forEach { (role, text) ->
+        history.forEachIndexed { index, (role, text) ->
+            val reaction = historyReactions.getOrNull(index)?.takeIf { it.isNotBlank() }
             add(buildJsonObject {
                 put("role", role)
                 put("content", text)
@@ -372,6 +430,11 @@ class RearvyApiClient(
                         put("text", text)
                     })
                 })
+                if (reaction != null) {
+                    put("metadata", buildJsonObject {
+                        put("userReaction", reaction)
+                    })
+                }
             })
         }
         add(buildJsonObject {

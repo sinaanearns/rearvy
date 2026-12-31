@@ -105,4 +105,57 @@ class ChatStreamParserTest {
         assertEquals(1, finished.size)
         assertEquals("chat_100", finished.first().chatId)
     }
+
+    @Test
+    fun `streamChat emits UserReaction and buildUserMessagesPayload preserves userReaction metadata`() = runTest {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    """
+                    data: {"type":"start","messageId":"msg_react_1","messageMetadata":{"chatId":"chat_react","userMessageId":"user_1","userMessageReaction":"😡"}}
+
+                    data: {"type":"text-delta","delta":"Watch your tone."}
+
+                    data: {"type":"finish"}
+
+                    data: [DONE]
+                    """.trimIndent()
+                )
+        )
+        server.start()
+        try {
+            val apiClient = RearvyApiClient(
+                tokenProvider = { "test-token" },
+                baseUrlProvider = { server.url("/").toString().trimEnd('/') }
+            )
+            val payload = apiClient.buildUserMessagesPayload(
+                history = listOf("assistant" to "Previous reply"),
+                latestUserText = "Why?",
+                historyReactions = listOf("🔥")
+            )
+            val firstMsgMeta = payload.first().let {
+                kotlinx.serialization.json.Json.decodeFromString<kotlinx.serialization.json.JsonObject>(it.toString())
+            }["metadata"]?.let { it as? kotlinx.serialization.json.JsonObject }
+            assertEquals("🔥", firstMsgMeta?.get("userReaction")?.toString()?.trim('"'))
+
+            val events = apiClient.streamChat(
+                chatId = "chat_react",
+                projectId = null,
+                messagesPayload = payload,
+                aiModel = "auto",
+                permissionMode = "auto",
+                thinkingMode = false
+            ).toList()
+
+            val reactionEvents = events.filterIsInstance<ChatStreamEvent.UserReaction>()
+            assertEquals(1, reactionEvents.size)
+            assertEquals("user_1", reactionEvents.first().userMessageId)
+            assertEquals("😡", reactionEvents.first().reaction)
+        } finally {
+            server.shutdown()
+        }
+    }
 }

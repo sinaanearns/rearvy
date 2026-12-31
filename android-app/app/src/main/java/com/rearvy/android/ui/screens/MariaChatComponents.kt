@@ -11,15 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,51 +51,30 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun MariaChatHeader(
+internal fun MariaChatStatus(
     appState: AppUiState,
-    mariaState: MariaUiState,
-    onToggleCall: () -> Unit
+    mariaState: MariaUiState
 ) {
     val status = when {
         mariaState.isVoiceConnecting -> "Connecting…"
         mariaState.isSpeaking -> "Speaking…"
         mariaState.isListening -> "Listening…"
         mariaState.isThinking && mariaState.isVoiceSessionActive -> "Thinking…"
-        mariaState.isVoiceSessionActive -> "Call in progress"
+        mariaState.isVoiceSessionActive -> "Voice assistant active"
         mariaState.isMeetingRecording -> "Recording a meeting"
         mariaState.errorMessage != null -> mariaState.errorMessage
         appState.isOffline -> "Offline"
         else -> null
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 4.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text("Maria", color = RearvyColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            if (!status.isNullOrBlank()) {
-                Text(status, color = RearvyColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        val canCall = !appState.isOffline && !mariaState.isThinking && !mariaState.isMeetingRecording
-        IconButton(onClick = onToggleCall, enabled = mariaState.isVoiceSessionActive || canCall) {
-            val inCall = mariaState.isVoiceSessionActive
-            Icon(
-                if (inCall) Icons.Default.CallEnd else Icons.Outlined.Call,
-                contentDescription = if (inCall) "End Maria call" else "Call Maria",
-                tint = when {
-                    inCall -> RearvyColors.RedCritical
-                    !canCall -> RearvyColors.TextMuted
-                    else -> RearvyColors.TextPrimary
-                }
-            )
-        }
-    }
+    if (status.isNullOrBlank()) return
+    Text(
+        text = status,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        color = RearvyColors.TextMuted,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
@@ -158,7 +131,38 @@ internal enum class ChatReaction(val emoji: String, val label: String, val quick
     WINK("😉", "Wink"),
     WOW("😮", "Surprised"),
     SAD("😢", "Sad"),
-    FIRE("🔥", "Fire")
+    FIRE("🔥", "Fire"),
+    ANGRY("😡", "Angry"),
+    EYE_ROLL("🙄", "Eye roll"),
+    SMIRK("😏", "Smirk");
+
+    companion object {
+        fun fromWire(raw: String?): ChatReaction? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val stripped = trimmed.replace("\uFE0E", "").replace("\uFE0F", "")
+            entries.firstOrNull {
+                it.name.equals(trimmed, ignoreCase = true) ||
+                    it.emoji == trimmed ||
+                    it.emoji.replace("\uFE0E", "").replace("\uFE0F", "") == stripped
+            }?.let { return it }
+            return when (stripped.lowercase()) {
+                "❤", "♥", "💗", "💖", "💕", "😍", "🥰", "love" -> HEART
+                "like" -> THUMBS_UP
+                "dislike" -> THUMBS_DOWN
+                "🤣", "😆", "😹", "laugh", "haha" -> LAUGH
+                "‼", "❗", "!!" -> EXCLAMATION
+                "✔", "✅" -> CHECK
+                "wink" -> WINK
+                "🤯", "😲", "😳", "wow" -> WOW
+                "😭", "😔", "😞", "💔", "sad" -> SAD
+                "🎉", "🥳", "🙌", "fire" -> FIRE
+                "🤬", "😤", "😠", "💢", "angry", "mad" -> ANGRY
+                "😒", "😑", "eyeroll", "eye_roll", "unamused" -> EYE_ROLL
+                "smirk" -> SMIRK
+                else -> null
+            }
+        }
+    }
 }
 
 /** A person's reactions are private to this Android installation. */
@@ -167,11 +171,18 @@ internal class ChatReactions(context: Context, baseUrl: String, userId: String) 
     private val prefix = "$baseUrl\n$userId\n"
 
     operator fun get(messageId: String): ChatReaction? = preferences.getString(prefix + messageId, null)?.let { stored ->
-        ChatReaction.entries.firstOrNull { it.name == stored }
+        ChatReaction.fromWire(stored)
     }
 
     operator fun set(messageId: String, reaction: ChatReaction?) {
         preferences.edit().putString(prefix + messageId, reaction?.name).apply()
+    }
+
+    fun getAssistant(messageId: String): ChatReaction? =
+        preferences.getString("${prefix}assistant:$messageId", null)?.let { ChatReaction.fromWire(it) }
+
+    fun setAssistant(messageId: String, reaction: ChatReaction?) {
+        preferences.edit().putString("${prefix}assistant:$messageId", reaction?.name).apply()
     }
 }
 

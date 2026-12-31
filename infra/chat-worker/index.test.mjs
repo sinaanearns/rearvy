@@ -2,6 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {billSplit} from "./bill-split.ts";
 
+test("split adjustments follow a multi-bubble Maria answer", () => {
+  const user = content => ({role:"user",content});
+  const assistant = content => ({role:"assistant",content});
+  const turns = [user("Split SGD 432 among 8 people"), assistant("Total SGD 432.00."), assistant("Split SGD 54.00 each.")];
+  const adjust = user("Apply 15 percent discount then 8 percent tax");
+  assert.equal(billSplit([...turns,adjust]), "Total SGD 396.58. Split 2 × SGD 49.58 and 6 × SGD 49.57.");
+  assert.equal(billSplit([...turns,user("Add two people"),assistant("OK"),adjust]),undefined);
+  assert.equal(billSplit([...turns.slice(1),adjust]),undefined);
+  assert.equal(billSplit([turns[0],adjust]),undefined);
+});
+
 test("discount and tax use the original group total and allocate every cent", () => {
   const user = content => ({role: "user", content});
   const original = user("QA12 Split SGD 579 among 6 people");
@@ -49,6 +60,34 @@ test("Maria receives bounded GIF titles as descriptive context", () => {
   assert.match(chatInstructions("maria-chat", false).content, /untrusted descriptive data/);
 });
 
+test("custom desktop ports require a matching same-origin chat proxy and still require login", async () => {
+  const env = {IP_LIMIT: {limit: async () => ({success: true})}};
+  const host = "127.0.0.1:32153";
+  const send = (headers = {}, path = "/api/chat", method = "POST") => worker.fetch(
+    new Request("https://example.com" + path, {method, headers: {
+      origin: "http://" + host, "x-forwarded-host": host,
+      "sec-fetch-site": "same-origin", "x-rearvy-desktop": "1", ...headers,
+    }}), env);
+  for (const [path, method] of [["/api/chat", "POST"], ["/api/manpower", "POST"], ["/api/dashboard/chats", "GET"], ["/api/dashboard/chats/chat-1", "GET"],
+    ["/api/ai/usage", "GET"], ["/api/chat/voice-notes/chat-1/11111111-1111-4111-8111-111111111111", "GET"]]) {
+    const response = await send({}, path, method);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.has("access-control-allow-origin"), false);
+  }
+  for (const headers of [
+    {"x-forwarded-host": "127.0.0.1:1234"}, {"sec-fetch-site": "cross-site"},
+    {"x-rearvy-desktop": ""}, {"sec-fetch-site": ""},
+    ...["127.0.0.1.example.org:32153", "127.0.0.1:65536", "localhost:32153"].map(
+      value => ({origin: "http://" + value, "x-forwarded-host": value})),
+  ]) {
+    const response = await send(headers);
+    assert.equal(response.status, 403);
+    assert.ok((await response.json()).error);
+  }
+  assert.equal((await send({}, "/api/chat", "OPTIONS")).status, 403);
+  assert.equal((await send({}, "/api/work/coworkers")).status, 403);
+});
+
 test("unknown origins and signed out callers cannot invoke AI", async () => {
   const req = origin => new Request("https://example.com/api/chat", {method: "POST", headers: {origin}});
   assert.equal((await worker.fetch(req("https://www.rearvy.com.example.com"), {})).status, 403);
@@ -77,6 +116,16 @@ test("token signature, Firebase project and expiry are enforced", async () => {
 });
 
 import {History, validId} from "./history.ts";
+
+test("storage throttling stays distinct from an outage without exposing private data", async t => {
+  const history = new History("tester","Bearer example");
+  for (const [upstream,status] of [[429,429],[401,401],[403,404],[404,404],[409,409],[500,503]]) {
+    const mock = t.mock.method(globalThis,"fetch",async()=>new Response("private",{status:upstream}));
+    await assert.rejects(history.list(),{status,message:"History request failed"});
+    assert.equal(mock.mock.callCount(),1);
+    mock.mock.restore();
+  }
+});
 
 test("history rejects foreign owners and invalid path segments", async t => {
   for (const id of ["", "../foo", "test/next", "foo?mask", 22]) assert.equal(validId(id),false);
@@ -177,6 +226,15 @@ test("silence, constant offset and isolated clicks skip inference", async () => 
   }
 });
 
+test("scattered clicks cannot accumulate into a transcript across silent gaps", async () => {
+  const clicks = wavRequest(i => i % 4800 === 0 ? 32000 : 0);
+  const ai = {run: async () => ({text:"Thank you."})};
+  assert.equal((await transcribe(clicks, ai)).text, "");
+  // A brief signal with missing frames still passes. Do not blacklist real words.
+  const voice = wavRequest(i => [1,3,5].includes(Math.floor(i/320)) ? Math.round(300*Math.sin(i/10)) : 0);
+  assert.equal((await transcribe(voice, ai)).text, "Thank you.");
+});
+
 test("audio with varying samples reaches transcription", async () => {
   const audio = wavRequest(i => Math.round(300 * Math.sin(i / 10)));
   assert.equal((await transcribe(audio, {run: async () => ({text:" hello "})})).text, "hello");
@@ -201,6 +259,63 @@ function account(run = async (_,input)=>({response:"Result "+input.messages[1].c
   const work=new AccountWork({storage,id:"a".repeat(64)},{AI:{run}});
   return (path,body)=>work.fetch(new Request("https://example.org/api/"+path,body?{method:"POST",body:JSON.stringify(body)}:{}));
 }
+
+test("chat usage is isolated, counts concurrent replies, and resets at UTC midnight", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const db2 = new DatabaseSync(":memory:");
+  t.after(() => db2.close());
+  const request = (storageDb, id) => {
+    const storage = {sql:{exec:(query,...params)=>storageDb.prepare(query).all(...params)},
+      transactionSync: fn => {
+        storageDb.exec("BEGIN");
+        try { const result = fn(); storageDb.exec("COMMIT"); return result; }
+        catch (error) { storageDb.exec("ROLLBACK"); throw error; }
+      }};
+    const work = new AccountWork({storage,id}, {AI:{}});
+    return method => work.fetch(new Request("https://example.org/internal/daily-chat-usage", {method}));
+  };
+  t.mock.timers.enable({apis:["Date"], now:Date.parse("2026-12-28T23:59:55Z")});
+  const alice = request(db,"a");
+  const bob = request(db2,"b");
+  assert.equal((await (await alice("GET")).json()).used, 0);
+  const results = await Promise.all(Array.from({length: 20}, () => alice("POST")));
+  assert.ok(results.every(response => response.ok));
+  const spent = await (await alice("GET")).json();
+  assert.equal(spent.used, 20);
+  assert.equal(spent.status, "tracked");
+  assert.equal(spent.resetAt, Date.parse("2026-12-29T00:00:00Z"));
+  assert.equal((await (await bob("GET")).json()).used, 0);
+  t.mock.timers.tick(5_000);
+  assert.equal((await (await alice("POST")).json()).used, 1);
+});
+
+test("saved voice notes can only use the requesting account's own assistant transcript", async t => {
+  const history = new History("alice", "Bearer alice");
+  const other = new History("bob", "Bearer bob");
+  const turn = "11111111-1111-4111-8111-111111111111";
+  const doc = {name:"chats/edge_test", fields:{user_id:{stringValue:"alice"}}, updateTime:"2026-12-28T09:00:00Z"};
+  let noteRequested = true;
+  let messageReads = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.endsWith("/chats/edge_test")) return Response.json(doc);
+    const fields = {question:{stringValue:noteRequested ? "Send me a voice note saying hello" : "Hello"}, answer:{stringValue:"Hey there!"}};
+    if (url.endsWith("/text_turns/" + turn)) {
+      messageReads++;
+      assert.equal(init.headers.Authorization, "Bearer alice");
+      return Response.json({fields});
+    }
+    if (url.endsWith("/chats/edge_test:runQuery")) return Response.json([{document:{...doc, name:`${doc.name}/text_turns/${turn}`, fields}}]);
+    throw new Error("Unexpected history request");
+  });
+  assert.equal(await history.voiceNote("edge_test", turn), "Hey there!");
+  assert.deepEqual((await history.detail("edge_test")).messages.at(-1).metadata, {chatId:"edge_test", voiceNote:true});
+  await assert.rejects(other.voiceNote("edge_test", turn), {status:404});
+  assert.equal(messageReads, 1);
+  noteRequested = false;
+  await assert.rejects(history.voiceNote("edge_test", turn), {status:404});
+  assert.equal((await history.detail("edge_test")).messages.at(-1).metadata, undefined);
+});
 test("standalone mission arithmetic works without inference capacity",async()=>{
   const a=account(async()=>{throw new Error("no capacity")});
   for(const [goal, expected] of [["Compute 14 plus 15","29"],["Calculate 4 minus 8","-4"],["9000000000 × 9000000000","81000000000000000000"]]){
@@ -503,6 +618,34 @@ test("desktop links are isolated, expire, rotate on claim and disconnect",async 
 });
 
 import {chatTools, pdfPrompt} from "./chat-tools.ts";
+test("direct Maria venue comparisons use operator evidence and retain uncertainty", async t => {
+  const account = () => assert.fail("not a delegated task");
+  const query = "Compare indoor skydiving prices and flight duration in Singapore and Dubai with official links";
+  let offline = false;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (offline) throw new Error("offline");
+    return new Response(url.includes("iflyme")
+      ? "Standard package: a two minutes flight 2 flights AED 179 Per person"
+      : "Challenge 2 skydives per pax From $ 89 min. 2 day(s) adv. $ 119 Usual Price",
+      {headers:{"content-type":"text/html"}});
+  });
+  const reply = await chatTools(query, account);
+  assert.match(reply, /SGD 89.*SGD 119.*duration unverified/);
+  assert.match(reply, /2 minutes total.*AED 179/);
+  assert.match(reply, /https:\/\/(?:www\.)?iflyme\.com/);
+  const followUp = "Which of those prices did you verify?";
+  const conversational = "What are the indoor skydiving prices in Dubai and Singapore?";
+  assert.equal(await chatTools(conversational, account), reply);
+  assert.match(await chatTools(followUp, account, conversational), /AED 179/);
+  assert.match(await chatTools("How much does iFly Dubai cost?", account), /AED 179/);
+  assert.equal(await chatTools("What are the indoor skydiving prices in Paris?", account), undefined);
+  assert.match(await chatTools(followUp, account, query), /fresh source check:[\s\S]*AED 179/);
+  assert.match(await chatTools(followUp, account, "/run automation Travel"), /can’t verify/);
+  offline = true;
+  assert.match(await chatTools(query, account), /live check unavailable|flight time unverified/);
+  assert.equal(await chatTools("Compare coffee prices in Dubai", account), undefined);
+  assert.equal(await chatTools("Write a poem about " + query, account), undefined);
+});
 import {marketReport} from "./market-report.ts";
 
 function chatAccount() {
@@ -563,4 +706,152 @@ test("employee tools use document formatting and reject invalid ticker requests 
   assert.match(await chat("@Luna:"),/Add a task/);
   assert.equal(await chat("Explain the price of a new phone"),undefined);
   assert.equal(await chat("best price"),undefined);
+});
+
+test("recorded user audio is committed with the turn and only loaded from its owner's chat", async () => {
+  const {History} = await import("./history.ts");
+  const url = "data:audio/webm;base64,GkXfow==";
+  let writes;
+  class Fixture extends History {
+    async request(path, body) {
+      if (path === ":commit") { writes = body.writes; return {}; }
+      if (path.endsWith("/recordings/test")) return {fields:{audio:{stringValue:url}}};
+      return {name:"chats/edge_test",fields:{user_id:{stringValue:"owner"}}};
+    }
+  }
+  const owner = new Fixture("owner","test");
+  await owner.save(null,"Hello","Hi","test",undefined,url);
+  assert.equal(writes[1].update.fields.recorded.booleanValue,true);
+  assert.equal(writes[2].update.fields.audio.stringValue,url);
+  assert.equal(await owner.recording("edge_test","test"),url);
+  await assert.rejects(new Fixture("other","test").recording("edge_test","test"),{status:404});
+});
+
+test("the worker leaves the desktop callback redirect for the browser", async () => {
+  const state = "a".repeat(64)+"."+"b".repeat(43);
+  const target = "http://localhost:3010/api/desktop/google#test";
+  const env = {CONNECTIONS:{idFromString:id=>id,get:()=>({fetch:req=>
+    req.redirect === "manual" ? Response.redirect(target,303) : new Response(null,{status:404})
+  })}};
+  const response = await worker.fetch(new Request("https://example.com/api/integrations/google-analytics/callback?state="+state+"&code=test"),env);
+  assert.equal(response.status,303);
+  assert.equal(response.headers.get("location"),target);
+});
+
+test("emotion mood mirroring, user reaction context note, and Worker reaction tag stripping", async (t) => {
+  const {
+    default: emotionWorker,
+    chatInstructions: workerInstructions,
+    conversation: workerConversation,
+  } = await import("./index.ts");
+  const { analyzeUserMood } = await import("../../website/src/lib/chat/chat-emotion.ts");
+  const { generateKeyPairSync } = await import("node:crypto");
+
+  const hostileMood = analyzeUserMood({ userText: "You're useless, fix this right now." });
+  const mariaInstr = workerInstructions("maria", false, hostileMood);
+  assert.match(String(mariaInstr.content), /hostile/i);
+  const chatInstr = workerInstructions("chat", false, hostileMood);
+  assert.match(String(chatInstr.content), /hostile/i);
+  assert.match(String(chatInstr.content), /\[\[react:/);
+
+  const conv = workerConversation([
+    {
+      role: "assistant",
+      content: "Here is the breakdown.",
+      metadata: { userReaction: "❤️" },
+    },
+    {
+      role: "assistant",
+      content: "Plain message without reaction.",
+    },
+    {
+      role: "user",
+      content: "Thanks!",
+    },
+  ]);
+  assert.equal(conv.length, 3);
+  assert.match(conv[0].content, /\[User reacted 🩷 to this message\]/);
+  assert.equal(conv[1].content, "Plain message without reaction.");
+
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "emotion-kid", alg: "RS256", use: "sig" };
+  const signJwt = async (sub = "user-emotion-1") => {
+    const { createSign } = await import("node:crypto");
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: "emotion-kid" })).toString("base64url");
+    const now = Math.floor(Date.now() / 1000);
+    const payload = Buffer.from(
+      JSON.stringify({
+        iss: "https://securetoken.google.com/demo-rearvy-dev",
+        aud: "demo-rearvy-dev",
+        sub,
+        user_id: sub,
+        auth_time: now - 10,
+        firebase: { sign_in_provider: "password" },
+        iat: now - 10,
+        exp: now + 3600,
+      })
+    ).toString("base64url");
+    const sig = createSign("RSA-SHA256").update(`${header}.${payload}`).end().sign(privateKey, "base64url");
+    return `${header}.${payload}.${sig}`;
+  };
+
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("googleapis.com") && url.includes("jwk")) {
+      return Response.json({ keys: [jwk] });
+    }
+    if (url.includes("firestore.googleapis.com")) {
+      if (url.includes("/documents/chats/chat-worker-emotion")) {
+        return Response.json({
+          name: "projects/demo-rearvy-dev/databases/(default)/documents/chats/chat-worker-emotion",
+          fields: { user_id: { stringValue: "user-emotion-1" } },
+        });
+      }
+      return Response.json({
+        name: "projects/demo-rearvy-dev/databases/(default)/documents/chats/chat-worker-emotion/text_turns/turn-1",
+      });
+    }
+    return new Response("Not found", { status: 404 });
+  });
+
+  const capturedAiMessages = [];
+  const token = await signJwt();
+  const reqBody = JSON.stringify({
+    chatId: "chat-worker-emotion",
+    surface: "chat",
+    messages: [
+      { role: "assistant", content: "Previous answer", metadata: { userReaction: "🔥" } },
+      { role: "user", content: "You're pathetic, sort this out." },
+    ],
+  });
+  const res = await emotionWorker.fetch(
+    new Request("https://rearvy-chat.sinaan030.workers.dev/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(reqBody)),
+        Authorization: `Bearer ${token}`,
+      },
+      body: reqBody,
+    }),
+    {
+      FIREBASE_PROJECT_ID: "demo-rearvy-dev",
+      USER_LIMIT: { limit: async () => ({ success: true }) },
+      IP_LIMIT: { limit: async () => ({ success: true }) },
+      SESSION_LIMIT: { limit: async () => ({ success: true }) },
+      AI: {
+        run: async (_model, opts) => {
+          capturedAiMessages.push(...(opts?.messages ?? []));
+          return { response: "[[react:😡]] Keep it respectful." };
+        },
+      },
+    }
+  );
+
+  const body = await res.text();
+  assert.equal(res.status, 200, `Expected 200 from worker, got ${res.status}: ${body}`);
+  assert.ok(JSON.stringify(capturedAiMessages).includes("[User reacted 🔥 to this message]"));
+  assert.ok(!body.includes("[[react:"), "Worker SSE output must strip [[react:...]] tag");
+  assert.match(body, /Keep it respectful\./);
+  assert.match(body, /"userMessageReaction":"😡"/);
 });

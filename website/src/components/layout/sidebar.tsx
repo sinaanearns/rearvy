@@ -77,7 +77,6 @@ type SidebarMenuItem = { href: string; label: string };
 
 // Menu entries are text only; the three-dot "More" is the menu's only icon.
 const navItems: SidebarMenuItem[] = [
-  { href: "/apps/glims", label: "Glims" },
   { href: "/insights", label: "Insights" },
   { href: "/automations", label: "Automations" },
 ];

@@ -1212,7 +1212,9 @@ export function ToolApprovalCard({
               ? approved
                 ? "Approved"
                 : "Rejected"
-              : "Approval required"}
+              : toolName === "runComputerTask" || toolName === "runBrowserTask"
+                ? "Should I use the computer for this task?"
+                : "Approval required"}
           </div>
           <p className="mt-1 break-words text-sm leading-6 text-muted-foreground">
             {prompt}

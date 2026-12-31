@@ -13,6 +13,10 @@ type OAuthCookiePrefix =
   | "gcal_oauth"
   | "gdrive_oauth"
   | "excel_oauth"
+  | "slack_oauth"
+  | "notion_oauth"
+  | "razorpay_oauth"
+  | "alpaca_oauth"
   | "stripe_oauth";
 
 const DEV_FALLBACK_SIGNING_SECRET = randomBytes(32).toString("hex");

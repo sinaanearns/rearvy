@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireAuth } from "@/lib/firebase/middleware";
+import { clearOAuthSessionCookies, getOAuthSessionUserId } from "@/lib/integrations/oauth-session";
+import { getAppOrigin } from "@/lib/utils/url";
 import { adminDb } from "@/lib/firebase/admin";
-import { COLLECTIONS } from "@/lib/firebase/schema";
 import {
   exchangeSlackCode,
   persistSlackConnection,
@@ -16,35 +16,20 @@ export const runtime = "nodejs";
 const log = createServerLogger("SlackCallbackApi");
 
 export async function GET(request: NextRequest) {
-  const { user, error } = await requireAuth(request);
-  if (error) {
-    return error;
-  }
-
-  const { searchParams } = new URL(request.url);
-  const code = searchParams.get("code");
-  const state = searchParams.get("state");
-  const oauthError = searchParams.get("error");
-
-  if (oauthError) {
-    return NextResponse.redirect(
-      `/integrations?slack=error&reason=${encodeURIComponent(oauthError)}`,
-    );
-  }
-
-  if (!code) {
-    return NextResponse.redirect("/integrations?slack=error&reason=missing_code");
-  }
-
-  if (state && state !== user.uid) {
-    return NextResponse.redirect("/integrations?slack=error&reason=state_mismatch");
-  }
-
+  const prefix = "slack_oauth";
+  const finish = (result: string) => {
+    const response = NextResponse.redirect(new URL("/integrations?slack=" + result, getAppOrigin(request)));
+    clearOAuthSessionCookies(response, prefix);
+    return response;
+  };
+  const uid = getOAuthSessionUserId(request, prefix);
+  const code = request.nextUrl.searchParams.get("code");
+  const state = request.nextUrl.searchParams.get("state");
+  if (!uid || !code || !state || state !== request.cookies.get(prefix + "_state")?.value)
+    return finish("error");
   try {
     const redirectUri = process.env.SLACK_REDIRECT_URI;
-    if (!redirectUri) {
-      return NextResponse.redirect("/integrations?slack=error&reason=config");
-    }
+    if (!redirectUri) return finish("error");
 
     const auth = await exchangeSlackCode(code, redirectUri);
     const scopes = [
@@ -59,13 +44,7 @@ export async function GET(request: NextRequest) {
       "team:read",
     ];
 
-    const integrationId = await persistSlackConnection(
-      adminDb,
-      user.uid,
-      auth.teamId,
-      auth.accessToken,
-      scopes,
-    );
+    const integrationId = await persistSlackConnection(adminDb, uid, auth.teamId, auth.accessToken, scopes);
 
     const config: SlackConfig = {
       accessToken: auth.accessToken,
@@ -75,19 +54,14 @@ export async function GET(request: NextRequest) {
 
     try {
       const channels = await listSlackChannels(config);
-      await runSlackSync(adminDb, user.uid, integrationId, config, channels);
+      await runSlackSync(adminDb, uid, integrationId, config, channels);
     } catch (syncErr) {
       log.warn("Slack channel sync failed during connect.", syncErr);
     }
 
-    log.info("Slack connected.", { userId: user.uid, integrationId });
-    return NextResponse.redirect("/integrations?slack=connected");
-  } catch (routeError) {
-    log.error("Slack callback failed.", routeError);
-    return NextResponse.redirect(
-      `/integrations?slack=error&reason=${encodeURIComponent(
-        routeError instanceof Error ? routeError.message : "unknown",
-      )}`,
-    );
+    log.info("Slack connected.", { userId: uid, integrationId });
+    return finish("connected");
+  } catch {
+    return finish("error");
   }
 }

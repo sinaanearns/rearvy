@@ -1,3 +1,6 @@
+import "./android-chat.css";
+import "./desktop-computer.css";
+import "./browser-relay.css";
 import {
   BarChart3,
   CreditCard,
@@ -10,7 +13,7 @@ import {
 import { DesktopAppRedirect } from "@/components/public/download/desktop-app-redirect";
 import { EverywhereSection } from "@/components/public/download/everywhere-section";
 import { mariaFeature, slavesFeature } from "@/components/public/home/shared-features";
-import { SkillsWorkflowExample } from "@/components/public/download/desktop-workflow-examples";
+import { VideoStudioPreview } from "@/components/public/download/video-studio-preview";
 import { PlatformDownloadButton } from "@/components/public/download/platform-download-button";
 import { isMacInstallerPublished } from "@/lib/utils/desktop-release";
 import { ConnectedTools, type ConnectedTool } from "@/components/public/sky/connected-tools";
@@ -37,14 +40,12 @@ const featureSections: SkyFeature[] = [
   mariaFeature,
   {
     id: "skills",
-    title: "Learns on its own. Gets better over time.",
-    body: "Rearvy learns from completed tasks, your feedback, and the way you work. It remembers useful context, refines its approach, and applies what it learns to the next task, so it gets better at helping your business over time.",
+    title: "Turn a brief into a video.",
+    body: "Type /motion in Rearvy web chat and describe the video you want. Preview the scenes, edit the text and voiceover, then export an MP4 right in your browser.",
     tone: "noon",
-    visualLabel:
-      "Four illustrative workspace conversations show Rearvy picking up a brand preference, remembering it, applying it to the next task, and improving from feedback.",
-    visual: <SkillsWorkflowExample />,
-    interactiveVisual: true,
-    visualClassName: "min-h-[620px]! sm:min-h-[540px]!",
+    visualLabel: "A video project moves from brief to edit to MP4 export in Rearvy Video Studio.",
+    visual: <VideoStudioPreview />,
+    visualClassName: "min-h-0! aspect-video! overflow-hidden!",
   },
   slavesFeature,
 ];

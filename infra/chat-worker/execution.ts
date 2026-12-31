@@ -100,9 +100,9 @@ async function readQuote(url:string, parse:(text:string)=>string|null, signal:Ab
   } finally { await reader.cancel().catch(()=>{}); }
 }
 
-async function liveQuote(venue:typeof venues[number]) {
+async function liveQuote(venue:typeof venues[number], timeoutMs = 45000) {
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),45000);
+  const timer=setTimeout(()=>controller.abort(),timeoutMs);
   try {
     return await Promise.any(venue.urls.map(url=>readQuote(url,venue.parse,controller.signal)));
   } finally {
@@ -117,12 +117,12 @@ export async function fetchQuotes() {
   }));
 }
 
-export async function flightResearch(task:string):Promise<Outcome|undefined> {
+export async function flightResearch(task:string, timeoutMs = 45000):Promise<Outcome|undefined> {
   if (!/\b(?:research|look up|find|cite|verify|compare|check)\b/i.test(task) || !/\b(?:indoor sky\s*diving|ifly)\b/i.test(task) || !/\b(?:price|prices|pricing|cost|costs)\b/i.test(task)) return;
   const requested = venues.filter(v=>new RegExp("\\b"+v.name+"\\b","i").test(task));
   if (!requested.length) return;
   const quotes = await Promise.all(requested.map(async v=>{
-    const source = await liveQuote(v).catch(()=>null);
+    const source = await liveQuote(v, timeoutMs).catch(()=>null);
     const cached = publishedQuotes.find(p=>p.name===v.name && v.urls.includes(p.url) &&
       Date.parse(p.checked)<=Date.now() && Date.now()-Date.parse(p.checked)<7*86400000);
     if (!source && cached) return {verified:false,line:v.name+": saved "+cached.checked.slice(0,10)+

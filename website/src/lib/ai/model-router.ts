@@ -1,3 +1,4 @@
+import { decideTask } from "./decider";
 import { createHash } from "node:crypto";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
@@ -85,6 +86,7 @@ export type ModelProviderConfig = {
   taskModels?: Partial<Record<AIProviderTask, string>>;
   taskModelCandidates?: Partial<Record<AIProviderTask, string[]>>;
   visionModel?: string;
+  visionPriority?: number;
   visionModelCandidates?: string[];
   capabilities: ModelProviderCapability[];
   costTier: ModelCostTier;
@@ -155,6 +157,7 @@ export type ResolveModelForChatOptions = {
   requiredCapabilities?: ModelProviderCapability[];
   /** Providers that must not serve this request (for example one that cannot fit its size). */
   excludeProviderIds?: ModelProviderId[];
+  routingUserId?: string;
   autoRoute?: boolean;
   routingText?: string | null;
   routingMode?: ModelRoutingMode;
@@ -359,6 +362,7 @@ const AUTO_ROUTE_TASKS = [
   "content_creation",
   "deep_business_reasoning",
   "workflow_reasoning",
+  "coding",
   "screen_analysis",
 ] as const;
 
@@ -436,6 +440,11 @@ const TASK_DEFAULTS: Record<
     requiredCapabilities: ["chat", "json"],
     maxCostTier: "free",
     description: "Fast model routing should use cheap JSON-capable models.",
+  },
+  coding: {
+    requiredCapabilities: ["chat"],
+    maxCostTier: "free",
+    description: "Software development and debugging.",
   },
   workflow_reasoning: {
     requiredCapabilities: ["chat", "json"],
@@ -519,10 +528,15 @@ function getTaskDefaults(task: AIProviderTask | undefined) {
   return TASK_DEFAULTS[task ?? "chat_assistant"];
 }
 
+function isRetiredNvidiaModel(id: string) {
+  return id === "deepseek-ai/deepseek-v4-flash-0731" ||
+    getModelCatalogEntry(id)?.selectionMode === "deprecated";
+}
+
 function getConfiguredNvidiaTaskModel(task: AIProviderTask) {
   const policy = MODEL_TASK_ROUTING_POLICY[task];
   const configured = readEnv(policy.envVar);
-  return configured && getModelCatalogEntry(configured)?.selectionMode !== "deprecated"
+  return configured && !isRetiredNvidiaModel(configured)
     ? configured
     : getTaskModelCandidates(task)[0];
 }
@@ -543,6 +557,7 @@ function getNvidiaApiKey(modelId?: string | null) {
   if (trimmed.includes("ultra")) {
     rawKey =
       readEnv("NVIDIA_NEMOTRON_ULTRA_API_KEY") ||
+      readEnv("NVIDIA_API_KEY") ||
       readEnv("NVIDIA_NEMOTRON_API_KEY");
   } else if (trimmed.includes("super")) {
     rawKey =
@@ -721,6 +736,7 @@ export function buildModelProviderConfigs(
   } = {}
 ): ModelProviderConfig[] {
   const local = readLocalAIConfig();
+  const groqVision = options.isDesktopApp || isFreeCloudAIEnabled();
   const providers: ModelProviderConfig[] = [
     {
       id: "groq",
@@ -728,7 +744,8 @@ export function buildModelProviderConfigs(
       baseUrl: "https://api.groq.com/openai/v1",
       keyEnvVar: "GROQ_API_KEY",
       defaultModel: GROQ_FREE_MODEL,
-      capabilities: ["chat", "json", "tools"],
+      ...(groqVision ? { visionModel: GROQ_VISION_MODEL, visionPriority: options.isDesktopApp ? 5 : 15 } : {}),
+      capabilities: groqVision ? ["chat", "json", "tools", "vision"] : ["chat", "json", "tools"],
       costTier: "free",
       configured: hasEnv("GROQ_API_KEY"),
       enabled: hasEnv("GROQ_API_KEY") && (isFreeCloudAIEnabled() || readEnv("GROQ_ENABLED") === "1"),
@@ -761,6 +778,7 @@ export function buildModelProviderConfigs(
           "json_classification"
         ),
         route_selection: getConfiguredNvidiaTaskModel("route_selection"),
+        coding: getConfiguredNvidiaTaskModel("coding"),
         workflow_reasoning: getConfiguredNvidiaTaskModel("workflow_reasoning"),
         screen_analysis: getConfiguredNvidiaTaskModel("screen_analysis"),
       },
@@ -768,7 +786,7 @@ export function buildModelProviderConfigs(
       visionModel:
         getConfiguredNvidiaTaskModel("screen_analysis"),
       visionModelCandidates: getTaskModelCandidates("screen_analysis"),
-      capabilities: ["chat", "vision", "json"],
+      capabilities: ["chat", "vision", "json", "tools"],
       costTier: "free",
       configured: hasAnyNvidiaApiKey(),
       enabled: hasAnyNvidiaApiKey(),
@@ -1028,8 +1046,12 @@ function selectProviderModel(
     seen.add(normalized);
     if (
       !requestedProviderModel &&
-      getModelCatalogEntry(normalized)?.selectionMode === "deprecated"
+      isRetiredNvidiaModel(normalized)
     ) {
+      continue;
+    }
+    if (provider.id === "nvidia" && options.requiredCapabilities?.includes("tools") &&
+        normalized !== NVIDIA_MODEL_IDS.qwen4 && normalized !== NVIDIA_MODEL_IDS.nemotronLightning) {
       continue;
     }
     if (!excludedModels.has(normalized)) {
@@ -1065,7 +1087,7 @@ function listProviderModelCandidates(
     const normalized = normalizeProviderModel(candidate);
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
-    if (getModelCatalogEntry(normalized)?.selectionMode === "deprecated") continue;
+    if (isRetiredNvidiaModel(normalized)) continue;
     models.push(normalized);
   }
   return models;
@@ -1149,7 +1171,13 @@ function compareRouteProviders(
     if (left.costTier === "local" && right.costTier !== "local") return -1;
     if (right.costTier === "local" && left.costTier !== "local") return 1;
   }
-  if (options.task === "route_selection") {
+  // Keep web image requests on NVIDIA first. The desktop profile already
+  // prioritizes Groq vision. Respect exclusions and provider health in both.
+  if (options.hasImageInput && isFreeCloudAIEnabled()) {
+    return (left.visionPriority ?? left.priority) - (right.visionPriority ?? right.priority);
+  }
+  if (options.task && ["route_selection", "json_classification", "coding", "workflow_reasoning",
+    "research_synthesis", "deep_business_reasoning", "memory_tagging"].includes(options.task)) {
     if (left.id === "nvidia" && right.id !== "nvidia") return -1;
     if (right.id === "nvidia" && left.id !== "nvidia") return 1;
   }
@@ -1469,6 +1497,7 @@ export class AIProviderRouter {
         settings?.maxCostTier ??
         getTaskDefaults(options.task).maxCostTier,
       requiredCapabilities: options.requiredCapabilities,
+      excludeProviderIds: options.excludeProviderIds,
       excludeProviderModels: normalizeProviderModel(
         options.requestedProviderModel
       )
@@ -1572,7 +1601,10 @@ export function isRetryableAIError(
 
   if (
     allowModelFallback &&
-    (statusCode === 400 ||
+    (message.trim() === "provider returned error" ||
+      statusCode === 400 ||
+      statusCode === 401 ||
+      statusCode === 403 ||
       statusCode === 404 ||
       statusCode === 410 ||
       statusCode === 422 ||
@@ -1785,10 +1817,14 @@ export function buildProviderOptionsForRoute(params: {
     return { ollama: { reasoningEffort: params.enableReasoning ? "medium" : "none" } };
   }
   if (params.providerId === "groq") {
+    if (params.providerModel === GROQ_VISION_MODEL) return undefined;
     return { groq: {
       reasoningEffort: params.enableReasoning ? "medium" : "low",
       reasoning_format: "hidden",
     } };
+  }
+  if (params.providerId === "nvidia" && params.providerModel === NVIDIA_MODEL_IDS.qwen4) {
+    return { nvidia: { chat_template_kwargs: { enable_thinking: !!params.enableReasoning } } };
   }
   const providerOptions = getProviderOptionsForModel(
     params.providerId,
@@ -1892,6 +1928,10 @@ export class AICompletionService {
           (failure) => failure.scope === "provider" || explicitModelRequested
         )
         .map((failure) => failure.providerId),
+      requiredCapabilities: "tools" in request && request.tools &&
+        Object.keys(request.tools).length > 0
+        ? [...getTaskDefaults(request.task).requiredCapabilities, "tools"]
+        : undefined,
       excludeProviderModels: excludedProviderModels,
       fallbackFailures: failures,
       routingMode: request.routingMode,
@@ -2449,7 +2489,7 @@ function buildAutoRoutePrompt(params: {
     "You are Rearvy's fast model router. Do not answer the user.",
     "Classify the latest user request so Rearvy can send it to the best final model.",
     modeGuidance,
-    "Choose one task: chat_assistant, summary, email_draft, analytics_explanation, research_synthesis, content_creation, deep_business_reasoning, workflow_reasoning, or screen_analysis.",
+    "Choose one task: chat_assistant, summary, email_draft, analytics_explanation, research_synthesis, content_creation, deep_business_reasoning, workflow_reasoning, coding, or screen_analysis.",
     "Use research_synthesis for multi-source research, source comparison, fact checking, investigations, or long documents.",
     "Use content_creation for scripts, articles, social posts, marketing copy, and other polished creative drafts.",
     "Use deep_business_reasoning for business strategy, forecasting, audits, tradeoffs, or requests where a shallow answer would be weak.",
@@ -2505,7 +2545,7 @@ function applyAutoRouteDecision(params: {
   };
 }
 
-async function resolveAutoRouteOptions(
+export async function resolveAutoRouteOptions(
   options: ResolveModelForChatOptions
 ): Promise<ResolveModelForChatOptions> {
   const routingText = normalizeRoutingText(options.routingText);
@@ -2538,7 +2578,6 @@ async function resolveAutoRouteOptions(
     !options.autoRoute ||
     readEnv("AI_ROUTER_MODE") === "heuristic" ||
     readLocalAIConfig().only ||
-    isFreeCloudAIEnabled() ||
     options.providerId ||
     requestedProviderModel ||
     !routingText ||
@@ -2546,6 +2585,39 @@ async function resolveAutoRouteOptions(
   ) {
     return baseOptions;
   }
+
+  if (readEnv("AI_ROUTER_MODE") === "decider") {
+    // Only classify ambiguous, authenticated turns. Never send local-only,
+    // metered, explicitly pinned, or excluded traffic to the decision API.
+    if (fallbackTask !== "chat_assistant" || !options.routingUserId ||
+        options.excludeProviderIds?.includes("nvidia") || options.maxCostTier === "local" ||
+        currentApiUsageMeter() || routingText.length < 20) return baseOptions;
+    const model = readEnv("NVIDIA_DECIDER_MODEL");
+    await assertFreeCloudAllowance(options.routingUserId);
+    const result = await decideTask(routingText, model, getNvidiaApiKey());
+    if (!result) return baseOptions;
+    recordFreeCloudUsage(options.routingUserId, result.usage);
+    if (!result.task) return baseOptions;
+    const applied = applyAutoRouteDecision({
+      decision: { task: result.task, answerPriority: "balanced" },
+      fallbackTask,
+      routingMode: initialRoutingMode,
+    });
+    return {
+      ...baseOptions,
+      task: applied.task,
+      routingMode: applied.routingMode,
+      routing: {
+        providerId: "nvidia",
+        providerModel: model,
+        selectedTask: applied.task,
+        answerPriority: applied.answerPriority,
+        reason: "High-confidence task classification",
+      },
+    };
+  }
+
+  if (isFreeCloudAIEnabled()) return baseOptions;
 
   try {
     const routeSelection = await aiCompletionService.generateObject({
@@ -2646,6 +2718,10 @@ export function inferAIProviderTask(params: {
   }
 
   const text = params.text?.toLowerCase() ?? "";
+
+  if (/\b(debug|refactor|implement|unit tests?|stack trace|typescript|javascript|python|sql query|write (?:some |a )?code|fix (?:the |a )?bug)\b/.test(text)) {
+    return "coding";
+  }
 
   if (/\b(summarize|summary|recap|dashboard summary|tl;dr)\b/.test(text)) {
     return "summary";

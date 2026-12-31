@@ -1,0 +1,61 @@
+/* Scale the chat with the card, including at the two-column breakpoint. */
+.android-chat {
+  font-size: 2.28cqw;
+  line-height: 1.4;
+}
+@container (max-width: 400px) {
+  .android-chat {
+    inset-inline: 13%;
+    font-size: 2.78cqw;
+    line-height: 1.32;
+  }
+}
+.chat-typing { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .android-chat[data-playing="false"] * { animation-play-state: paused; }
+  .android-chat [class*="chat-"] {
+    animation-duration: 10s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+  }
+  .chat-placeholder { animation-name: chat-placeholder; }
+  .android-chat .chat-typing { animation-name: chat-type; animation-timing-function: steps(29); }
+  .chat-question { animation-name: chat-question; }
+  .chat-sources { animation-name: chat-sources; }
+  .chat-answer { animation-name: chat-answer; }
+  .chat-followup { animation-name: chat-followup; }
+
+  @keyframes chat-placeholder {
+    0%, 3%, 25%, 100% { opacity: 1; }
+    5%, 23% { opacity: 0; }
+  }
+  @keyframes chat-type {
+    0%, 4% { opacity: 1; clip-path: inset(0 100% 0 0); }
+    20%, 23% { opacity: 1; clip-path: inset(0); }
+    24%, 100% { opacity: 0; clip-path: inset(0); }
+  }
+  @keyframes chat-question {
+    0%, 23% { opacity: 0; transform: translateY(46cqw); }
+    26% { opacity: 1; }
+    31%, 94% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: none; }
+  }
+  @keyframes chat-sources {
+    0%, 31% { opacity: 0; transform: translateY(0.6em); }
+    36%, 94% { opacity: 1; transform: none; }
+    42% { opacity: 0.55; }
+    48% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  @keyframes chat-answer {
+    0%, 47% { opacity: 0; transform: translateY(1em); }
+    53%, 94% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+  @keyframes chat-followup {
+    0%, 57% { opacity: 0; transform: translateY(0.6em); }
+    62%, 94% { opacity: 1; transform: none; }
+    100% { opacity: 0; }
+  }
+}

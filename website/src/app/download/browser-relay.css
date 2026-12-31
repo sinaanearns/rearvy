@@ -1,0 +1,49 @@
+.relay-demo {
+  font-size: 2.46cqw;
+  line-height: 1.35;
+}
+
+/* The resting frame shows the filtered list with its matching summary. */
+.relay-summary { right: 1.6em; }
+.relay-selection { transform: translateX(100%); }
+.relay-order:nth-child(2) { height: 0; opacity: 0; border: 0; }
+.relay-scan, .relay-cursor { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .relay-demo :is(.relay-cursor, .relay-selection, .relay-order:nth-child(2), .relay-scan, .relay-summary) {
+    animation-duration: 10s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+  }
+  .relay-demo[data-playing="false"] * { animation-play-state: paused; }
+  .relay-cursor { animation-name: relay-click; }
+  .relay-selection { animation-name: relay-filter; }
+  .relay-order:nth-child(2) { animation-name: relay-collapse; }
+  .relay-scan { animation-name: relay-read; }
+  .relay-summary { animation-name: relay-result; }
+
+  @keyframes relay-click {
+    0%, 5% { opacity: 0; transform: translate(10em, 8em); }
+    9% { opacity: 1; }
+    21%, 26% { opacity: 1; transform: none; }
+    24% { transform: scale(0.78); }
+    38%, 100% { opacity: 0; transform: translate(8em, 3em); }
+  }
+  @keyframes relay-filter {
+    0%, 23%, 100% { transform: none; }
+    31%, 95% { transform: translateX(100%); }
+  }
+  @keyframes relay-collapse {
+    0%, 27%, 100% { height: 3em; opacity: 1; }
+    35%, 95% { height: 0; opacity: 0; }
+  }
+  @keyframes relay-read {
+    0%, 35% { opacity: 0; transform: translateY(-100%); }
+    40%, 60% { opacity: 1; }
+    65%, 100% { opacity: 0; transform: translateY(300%); }
+  }
+  @keyframes relay-result {
+    0%, 60%, 99%, 100% { opacity: 0; transform: translateY(0.85em); }
+    67%, 92% { opacity: 1; transform: none; }
+  }
+}

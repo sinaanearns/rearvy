@@ -34,7 +34,13 @@ const eslintConfig = defineConfig([
   // Override default ignores of eslint-config-next.
   globalIgnores([
     "third_party/**",
+    "video-studio/**",
+    "Glims/**",
     "website/public/glimpse/**",
+    // Glims is a separately built app staged here as compiled output.
+    "website/public/glims/**",
+    // Vendored MapLibre worker bundles are built by the upstream project.
+    "website/public/maplibre/**",
     "android-app/**/build/**",
     "tmp/**",
     "desktop-app/.generated/**",
@@ -48,8 +54,10 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // node_modules — must be explicit at all levels to prevent OOM.
     "node_modules/**",
+    "**/node_modules/**",
     "website/node_modules/**",
     "desktop-app/node_modules/**",
+    "intro-video/**",
     // Large generated / binary desktop artifacts.
     "desktop-app/pnpm.cjs",
     "desktop-app/main.cjs",

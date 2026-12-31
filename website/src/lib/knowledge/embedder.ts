@@ -18,6 +18,10 @@ function billableEmbeddingTokens(payload: EmbeddingResponse, text: string) {
     : Math.ceil(Buffer.byteLength(text, "utf8") / 4);
 }
 
+export function embeddingModel() {
+  return process.env.EMBEDDING_MODEL || NVIDIA_MODEL_IDS.nemotronEmbed;
+}
+
 /**
  * Generates an NVIDIA retrieval embedding. Passage and query embeddings must
  * use their respective modes, otherwise retrieval quality degrades sharply.
@@ -34,7 +38,7 @@ export async function getEmbedding(
   const baseURL =
     process.env.NVIDIA_EMBEDDINGS_BASE_URL ||
     "https://integrate.api.nvidia.com/v1";
-  const model = process.env.EMBEDDING_MODEL || NVIDIA_MODEL_IDS.nemotronEmbed;
+  const model = embeddingModel();
 
   if (!apiKey) {
     log.warn(

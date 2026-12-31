@@ -1,3 +1,5 @@
+import {recordedVoiceUrl, requestsVoiceNote} from "../../website/src/lib/chat/voice-note.ts";
+
 export const root = "projects/demo-rearvy-dev/databases/(default)/documents";
 const service = "https://firestore.googleapis.com/v1/" + root;
 type Field = {stringValue?: string, timestampValue?: string, booleanValue?: boolean};
@@ -28,7 +30,13 @@ export class History {
       headers: {Authorization: this.authorization, "Content-Type": "application/json"},
       body: body && JSON.stringify(body),
     });
-    if (!res.ok) throw new HistoryError([403,404].includes(res.status) ? 404 : res.status === 409 ? 409 : 503);
+    if (!res.ok) {
+      // Preserve backpressure and authentication failures without disclosing
+      // whether another account's document exists or relaying upstream details.
+      const status = [403, 404].includes(res.status) ? 404
+        : [401, 409, 429].includes(res.status) ? res.status : 503;
+      throw new HistoryError(status);
+    }
     return res.json() as Promise<T>;
   }
 
@@ -80,10 +88,30 @@ export class History {
     for (const {document: d} of rows.reverse()) {
       if (!d) continue;
       const created_at = time(d,"created_at");
-      messages.push({id: idOf(d)+"-user", role:"user", content:d.fields.question.stringValue, created_at},
-        {id: idOf(d), role:"assistant", content:d.fields.answer.stringValue, created_at});
+      const voiceNote = requestsVoiceNote(d.fields.question.stringValue ?? "");
+      messages.push({id: idOf(d)+"-user", role:"user", content:d.fields.question.stringValue, created_at,
+        ...(d.fields.recorded?.booleanValue && {metadata: {chatId: id, voiceNote: true}})},
+        {id: idOf(d), role:"assistant", content:d.fields.answer.stringValue, created_at,
+          ...(voiceNote && {metadata: {chatId: id, voiceNote: true}})});
     }
     return {chat, messages: messages.sort((a,b) => Date.parse(a.created_at)-Date.parse(b.created_at))};
+  }
+
+  async recording(chatId: string, turn: string) {
+    await this.owned(chatId);
+    const doc = await this.request<Doc>(`/chats/${chatId}/recordings/${turn}`);
+    const url = recordedVoiceUrl([{type:"file", filename:"Rearvy-voice-note", url:doc.fields.audio?.stringValue}]);
+    if (!url) throw new HistoryError(404);
+    return url;
+  }
+
+  async voiceNote(chatId: string, messageId: string) {
+    await this.owned(chatId);
+    const {fields} = await this.request<Doc>(`/chats/${chatId}/text_turns/${messageId}`);
+    if (!requestsVoiceNote(fields.question?.stringValue ?? "") || !fields.answer?.stringValue) {
+      throw new HistoryError(404);
+    }
+    return fields.answer.stringValue;
   }
 
   async edit(id: string, body: Record<string,unknown>) {
@@ -100,7 +128,7 @@ export class History {
     return {chat: this.summary(await this.owned(id))};
   }
 
-  async save(previous: Doc | null, question: string, answer: string, turn: string, projectId?: string) {
+  async save(previous: Doc | null, question: string, answer: string, turn: string, projectId?: string, recording?: string) {
     const id = previous ? idOf(previous) : "edge_" + crypto.randomUUID();
     const name = root + "/chats/" + id;
     const chat = previous ? {
@@ -112,9 +140,10 @@ export class History {
       currentDocument:{exists:false}, updateTransforms:[stamp("created_at"),stamp("updated_at")],
     };
     await this.request(":commit", {writes: [chat, {
-      update: {name: name + "/text_turns/" + turn, fields: {question: str(question), answer: str(answer)}},
+      update: {name: name + "/text_turns/" + turn, fields: {question: str(question), answer: str(answer), ...(recording && {recorded:{booleanValue:true}})}},
       currentDocument:{exists:false}, updateTransforms:[stamp("created_at")],
-    }]});
+    }, ...(recording ? [{update:{name:name + "/recordings/" + turn, fields:{audio:str(recording)}},
+      currentDocument:{exists:false}}] : [])]});
     return id;
   }
 }

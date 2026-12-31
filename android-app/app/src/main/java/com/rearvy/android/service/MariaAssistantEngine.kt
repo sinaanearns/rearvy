@@ -155,6 +155,7 @@ class MariaAssistantEngine internal constructor(
                 user?.uid to baseUrl
             }.collect { (userId, baseUrl) ->
                 if (conversationUserId != userId || conversationBaseUrl != baseUrl) {
+                    MariaVision.stop()
                     workerJob?.cancel()
                     backgroundRefreshJob?.cancel()
                     meetingProcessingJob?.cancel()
@@ -499,8 +500,8 @@ class MariaAssistantEngine internal constructor(
     ) {
         val state = _uiState.value
         if (NotchDictation.activity.value != null || voiceSession != null || textReplyJob?.isActive == true || state.isThinking || state.isMeetingRecording) return
-        if (state.isOffline) {
-            showToast("Offline · Maria is sleeping", isError = true)
+        if (state.isOffline && !LocalSpeech.available(appContext)) {
+            showToast("Offline speech is unavailable. Type a local command in chat.", isError = true)
             return
         }
         val userId = authManager.currentUser.value?.uid
@@ -599,7 +600,8 @@ class MariaAssistantEngine internal constructor(
         }
         voiceJob = scope.launch {
             try {
-                if (configStore.baseUrl.value.trimEnd('/') == RearvyConfigStore.PROD_URL) {
+                if (state.isOffline || LocalSpeech.enabled(appContext) || MariaVision.source.value != null ||
+                    configStore.baseUrl.value.trimEnd('/') == RearvyConfigStore.PROD_URL) {
                     session.runHosted(appContext, repository, onTurnFinished, onCaptureFinished)
                     return@launch
                 }
@@ -647,7 +649,9 @@ class MariaAssistantEngine internal constructor(
                 return result
             }
         }
+        if (_uiState.value.isOffline) return "Offline. Try a timer, calculation, or battery check."
         val prompt = request.trim().ifBlank { _uiState.value.lastTranscript }
+        val frame = MariaVision.snapshot(appContext)
         val history = _uiState.value.turns.dropLastWhile { it.role == "user" }.takeLast(10)
             .map { it.role to it.text }
         val reply = StringBuilder()
@@ -657,6 +661,7 @@ class MariaAssistantEngine internal constructor(
             projectId = null,
             history = history,
             userMessage = prompt,
+            imageBase64DataUrl = frame,
             aiModel = configStore.selectedModel.value,
             permissionMode = "approval",
             thinkingMode = false,
@@ -732,7 +737,7 @@ class MariaAssistantEngine internal constructor(
         }
     }
 
-    fun sendTextToMaria(prompt: String, onTurnFinished: (() -> Unit)? = null) {
+    fun sendTextToMaria(prompt: String, includeVision: Boolean = false, onTurnFinished: (() -> Unit)? = null) {
         val clean = prompt.trim()
         if (clean.isEmpty()) return
         textReplyJob?.cancel()
@@ -751,7 +756,7 @@ class MariaAssistantEngine internal constructor(
         }
 
         val lower = clean.lowercase(Locale.US).trimEnd('.', '!', '?')
-        if (parsePhoneCommand(clean) != null) {
+        if (!includeVision && parsePhoneCommand(clean) != null) {
             textReplyJob = scope.launch {
                 val result = PhoneControls(appContext).handle(clean) ?: return@launch
                 if (authManager.currentUser.value?.uid != userId || myToken != textTurnToken) return@launch
@@ -774,8 +779,10 @@ class MariaAssistantEngine internal constructor(
                             "${(remainingFraction * 100).toInt()}%"
                         }
                         "You have ${usage.remaining} of ${usage.limit} daily AI $unit remaining ($percentage). Resets at midnight UTC."
+                    } else if (usage.status == "tracked" && usage.used != null) {
+                        "Rearvy AI has handled ${usage.used} model requests for you today. The count resets at midnight UTC."
                     } else {
-                        "Your daily AI usage allowance is active and healthy."
+                        "There is no daily AI allowance in this mode."
                     }
                     _uiState.update {
                         it.copy(
@@ -819,24 +826,35 @@ class MariaAssistantEngine internal constructor(
                         } else cur.turns
                     )
                 }
-                loadActivity()
-                refreshBackgroundState()
+                if (!includeVision) {
+                    loadActivity()
+                    refreshBackgroundState()
+                }
                 onTurnFinished?.invoke()
             }
 
-            val phoneResult = ScreenTaskService.handleGoal(userId, clean) { isActive && myToken == textTurnToken }
+            val phoneResult = if (includeVision) null else ScreenTaskService.handleGoal(userId, clean) { isActive && myToken == textTurnToken }
             if (phoneResult != null) {
                 replyBuilder.append(phoneResult)
                 finalizeReply()
                 return@launch
             }
+            val frame = if (includeVision) try {
+                checkNotNull(MariaVision.snapshot(appContext)) { "Start the camera or screen sharing first." }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isThinking = false, errorMessage = "No frame available. Check sharing and try again.") }
+                return@launch
+            } else null
             repository.streamChat(
                 chatId = mariaChatId,
                 projectId = null,
                 history = history,
                 userMessage = clean,
+                imageBase64DataUrl = frame,
                 aiModel = configStore.selectedModel.value,
-                permissionMode = "full-access",
+                permissionMode = if (includeVision) "approval" else "full-access",
                 thinkingMode = false,
                 surface = "maria"
             ).collect { event ->

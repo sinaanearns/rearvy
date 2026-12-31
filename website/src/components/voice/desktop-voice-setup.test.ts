@@ -67,7 +67,7 @@ async function withNextDom(run: Parameters<typeof withDom>[0]) {
   });
 }
 
-test("desktop voice setup embeds the Rearvy login form directly and advances to permissions on sign-in", async (t) => {
+test("desktop setup asks for a name only after sign-in and before permissions", async (t) => {
   const authListeners = new Set<(user: User | null) => void>();
   let signedInUser: User | null = null;
   const notifyAuth = (user: User | null) => {
@@ -87,7 +87,22 @@ test("desktop voice setup embeds the Rearvy login form directly and advances to 
   t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
 
   await withNextDom(async ({ document, window, render }) => {
+    const played: string[] = [];
+    const paused: string[] = [];
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    Object.assign(window, {
+      Audio: class {
+        onplaying?: () => void;
+        constructor(private src: string) {}
+        async play() { played.push(this.src); this.onplaying?.(); }
+        pause() { paused.push(this.src); }
+      },
+    });
     const state = createPermissionState();
+    let resolvePermission!: (value: DesktopVoicePermissionState) => void;
+    const permissionResult = new Promise<DesktopVoicePermissionState>((resolve) => {
+      resolvePermission = resolve;
+    });
     const routerCalls = { replace: [] as string[], refresh: 0 };
     const router = createRouterStub(routerCalls);
     Object.assign(window as unknown as { electron?: unknown }, {
@@ -95,7 +110,7 @@ test("desktop voice setup embeds the Rearvy login form directly and advances to 
         system: { openExternal: async () => ({ ok: true as const }) },
         voicePermissions: {
           get: async () => state,
-          set: async () => state,
+          set: async () => permissionResult,
           preferences: async () => state,
           selectMicrophone: async () => state,
           complete: async () => ({ ...state, completed: true }),
@@ -106,7 +121,7 @@ test("desktop voice setup embeds the Rearvy login form directly and advances to 
       },
     });
 
-    // Step through welcome -> name -> account on first-run launch.
+    // First launch must not show or narrate the name question before sign-in.
     await render(
       wrapNextNavigation(
         createElement(DesktopVoiceSetup),
@@ -127,13 +142,11 @@ test("desktop voice setup embeds the Rearvy login form directly and advances to 
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    const nameForm = document.querySelector("form");
-    assert.ok(nameForm);
-    await act(async () => {
-      fireEvent(window, nameForm, "Event", "submit", { cancelable: true });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
+    assert.deepEqual(played, ["/audio/maria-setup-account.mp3"]);
+    assert.ok(document.querySelector('[aria-label="Maria is speaking"]'));
+    assert.doesNotMatch(document.body.textContent, /Background sound|Voice (on|off)/i);
+    assert.equal(document.querySelector('img[alt="Rearvy"]'), null);
+    assert.equal(document.querySelector("#voice-setup-name"), null);
     assert.doesNotMatch(document.body.textContent, /Your Rearvy account/);
     assert.doesNotMatch(document.body.textContent, /Sign in with email/);
     assert.match(document.body.textContent, /Sign in to Rearvy/);
@@ -164,11 +177,67 @@ test("desktop voice setup embeds the Rearvy login form directly and advances to 
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
+    assert.match(document.body.textContent, /What should I call you\?/);
+    assert.equal(played[1], "/audio/maria-setup-welcome.mp3");
+    assert.deepEqual(paused, ["/audio/maria-setup-account.mp3"]);
+    const nameForm = document.querySelector("form");
+    assert.ok(nameForm);
+    assert.ok(document.querySelector("#voice-setup-name"));
+    await act(async () => {
+      fireEvent(window, nameForm, "Event", "submit", { cancelable: true });
+    });
     assert.match(document.body.textContent, /Choose your permissions/);
+    assert.equal(paused[1], "/audio/maria-setup-welcome.mp3");
+    const finish = Array.from(document.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Continue with these choices")
+    );
+    assert.ok(finish);
+    const connect = Array.from(document.querySelectorAll("button")).find((button) =>
+      button.textContent === "Connect all"
+    );
+    assert.ok(connect);
+    await act(async () => { connect.click(); });
+    assert.ok(finish.disabled);
+    assert.ok(connect.disabled);
+    await act(async () => { resolvePermission(state); });
+    assert.equal(finish.disabled, false);
+    await act(async () => { fireEvent(window, finish, "Event", "click"); });
+    assert.equal(played[2], "/audio/maria-setup-ready.mp3");
+    await act(async () => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      fireEvent(window, document, "Event", "visibilitychange");
+    });
+    assert.deepEqual(paused, played);
+    assert.equal(document.querySelector('[aria-label="Maria is speaking"]'), null);
     assert.deepEqual(routerCalls.replace, []);
     assert.equal(routerCalls.refresh, 0);
   });
 });
+
+for (const completed of [false, true]) {
+  test(completed ? "reopening permissions skips the name prompt" : "returning from signup still asks for a name", async (t) => {
+    const authMock = auth as unknown as {
+      onAuthStateChanged: (cb: (user: User | null) => void) => () => void;
+    };
+    t.mock.method(authMock, "onAuthStateChanged", (cb: (user: User | null) => void) => {
+      queueMicrotask(() => cb({ uid: "signed-in" } as User));
+      return () => {};
+    });
+    await withNextDom(async ({ document, window, render }) => {
+      Object.assign(window, { electron: { voicePermissions: {
+        get: async () => ({ ...createPermissionState(), completed }),
+        onChange: () => () => {},
+      } } });
+      await render(wrapNextNavigation(
+        createElement(DesktopVoiceSetup),
+        "permissions=1&redirect=%2Fchat%2Fnew",
+        createRouterStub({ replace: [], refresh: 0 })
+      ));
+      assert.equal(document.querySelector("h1")?.textContent,
+        completed ? "Choose your permissions" : "What should I call you?");
+    });
+  });
+}
 
 test("RearvyLoginForm honors redirect query params when preferDefaultRedirect is false and ignores them when true", async (t) => {
   const authMock = auth as unknown as {

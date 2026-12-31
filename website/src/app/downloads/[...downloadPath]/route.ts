@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 
 const OWNER = "sinaanearns";
-const REPO = "rearvy-desktop-releases";
+const REPO = "rearvy";
 const DEFAULT_VERSION =
   typeof websitePackageJson.version === "string" && websitePackageJson.version.trim()
     ? websitePackageJson.version

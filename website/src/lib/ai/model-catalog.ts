@@ -10,12 +10,14 @@ export const AI_PROVIDER_TASKS = [
   "json_classification",
   "route_selection",
   "workflow_reasoning",
+  "coding",
   "screen_analysis",
 ] as const;
 
 export type AIProviderTask = (typeof AI_PROVIDER_TASKS)[number];
 
 export const NVIDIA_MODEL_IDS = {
+  qwen4: "qwen/qwen4-35b-a3b",
   kimiK2_6: "moonshotai/kimi-k2.6",
   glm5_2: "z-ai/glm-5.2",
   glm5_1: "z-ai/glm-5.1",
@@ -27,7 +29,7 @@ export const NVIDIA_MODEL_IDS = {
   nemotronLightning: "nvidia/nemotron-3.5-lightning-30b-a3b",
   nemotronSuper: "nvidia/nemotron-3-super-120b-a12b",
   nemotronUltra: "nvidia/nemotron-3-ultra-550b-a55b",
-  nemotronEmbed: "nvidia/nemotron-3-embed-1b",
+  nemotronEmbed: "nvidia/nemotron-3.5-embed-1b",
   nemotronOcr: "nvidia/nemotron-ocr-v2",
 } as const;
 
@@ -59,6 +61,16 @@ export type ModelCatalogEntry = {
  * deliberately separates catalog presence from automatic production use.
  */
 export const AI_MODEL_CATALOG = [
+  {
+    id: NVIDIA_MODEL_IDS.qwen4,
+    fullName: "Qwen4 35B A3B",
+    provider: "nvidia",
+    selectionMode: "automatic",
+    inputModalities: ["text", "image"],
+    routeTasks: ["route_selection", "json_classification", "workflow_reasoning", "coding", "screen_analysis"],
+    bestFor: ["structured output", "tool calls", "coding"],
+    note: "Execution specialist and secondary vision model.",
+  },
   {
     id: NVIDIA_MODEL_IDS.nemotronLightning,
     fullName: "NVIDIA Nemotron 3.5 Lightning 30B A3B",
@@ -93,11 +105,11 @@ export const AI_MODEL_CATALOG = [
     id: NVIDIA_MODEL_IDS.nemotronSuper,
     fullName: "NVIDIA Nemotron 3 Super 120B A12B",
     provider: "nvidia",
-    selectionMode: "automatic",
+    selectionMode: "deprecated",
     inputModalities: ["text"],
     routeTasks: ["workflow_reasoning"],
     bestFor: ["agent planning", "tool orchestration", "multi-step workflows"],
-    note: "The orchestration and execution-planning specialist.",
+    note: "Legacy identifier only. Excluded from automatic NVIDIA routing.",
   },
   {
     id: NVIDIA_MODEL_IDS.nemotronUltra,
@@ -123,32 +135,31 @@ export const AI_MODEL_CATALOG = [
     id: NVIDIA_MODEL_IDS.gemma4_31B,
     fullName: "Google Gemma 4 31B Instruct",
     provider: "nvidia",
-    selectionMode: "fallback_only",
+    selectionMode: "deprecated",
     inputModalities: ["text"],
     routeTasks: ["chat_assistant", "content_creation"],
     bestFor: ["general writing", "balanced instruction following"],
-    note: "Kept as the Rearvy General fallback.",
+    note: "Legacy identifier only. Excluded from automatic NVIDIA routing.",
   },
   {
     id: NVIDIA_MODEL_IDS.kimiK2_6,
     fullName: "Moonshot AI Kimi K2.6",
     provider: "nvidia",
-    selectionMode: "manual",
+    selectionMode: "deprecated",
     inputModalities: ["text", "image", "video"],
     routeTasks: ["research_synthesis", "workflow_reasoning"],
     bestFor: ["long-context work", "multimodal research", "long-horizon agents"],
-    note:
-      "Operator-only and hidden from the selector; automatic use waits for a healthy hosted endpoint.",
+    note: "Legacy identifier only. Excluded from automatic NVIDIA routing.",
   },
   {
     id: NVIDIA_MODEL_IDS.llama3_2Vision,
     fullName: "Meta Llama 3.2 11B Vision Instruct",
     provider: "nvidia",
-    selectionMode: "fallback_only",
+    selectionMode: "deprecated",
     inputModalities: ["text", "image"],
     routeTasks: ["screen_analysis"],
     bestFor: ["basic image understanding"],
-    note: "Legacy vision fallback behind Nemotron Omni and Step.",
+    note: "Legacy identifier only. Excluded from automatic NVIDIA routing.",
   },
   {
     id: NVIDIA_MODEL_IDS.glm5_2,
@@ -182,7 +193,7 @@ export const AI_MODEL_CATALOG = [
   },
   {
     id: NVIDIA_MODEL_IDS.nemotronEmbed,
-    fullName: "NVIDIA Nemotron 3 Embed 1B",
+    fullName: "NVIDIA Nemotron 3.5 Embed 1B",
     provider: "nvidia",
     selectionMode: "automatic",
     inputModalities: ["text", "embedding"],
@@ -254,8 +265,7 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_CHAT_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.nemotronSuper,
-      NVIDIA_MODEL_IDS.gemma4_31B,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
   },
   summary: {
@@ -263,7 +273,7 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_SUMMARY_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
   },
   email_draft: {
@@ -271,7 +281,7 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_EMAIL_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.gemma4_31B,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
   },
   memory_tagging: {
@@ -279,7 +289,7 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_MEMORY_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
   },
   analytics_explanation: {
@@ -287,7 +297,7 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_ANALYTICS_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
       NVIDIA_MODEL_IDS.nemotronUltra,
     ],
   },
@@ -296,17 +306,15 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_RESEARCH_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronUltra,
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
-    manualAlternatives: [NVIDIA_MODEL_IDS.kimiK2_6],
   },
   content_creation: {
     situation: "Scripts, articles, posts, and polished creative drafts",
     envVar: "NVIDIA_CONTENT_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.gemma4_31B,
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
   },
   deep_business_reasoning: {
@@ -314,42 +322,46 @@ export const MODEL_TASK_ROUTING_POLICY: Record<
     envVar: "NVIDIA_REASONING_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronUltra,
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
   },
   json_classification: {
     situation: "Validated JSON extraction and classification",
     envVar: "NVIDIA_JSON_MODEL",
     modelCandidates: [
+      NVIDIA_MODEL_IDS.qwen4,
       NVIDIA_MODEL_IDS.nemotronLightning,
-      NVIDIA_MODEL_IDS.nemotronSuper,
     ],
   },
   route_selection: {
     situation: "Fast task classification for the model router",
     envVar: "NVIDIA_ROUTER_MODEL",
     modelCandidates: [
+      NVIDIA_MODEL_IDS.qwen4,
       NVIDIA_MODEL_IDS.nemotronLightning,
     ],
+  },
+  coding: {
+    situation: "Writing, debugging, and reviewing software",
+    envVar: "NVIDIA_CODING_MODEL",
+    modelCandidates: [NVIDIA_MODEL_IDS.qwen4, NVIDIA_MODEL_IDS.nemotronLightning],
   },
   workflow_reasoning: {
     situation: "Agent plans, automation, tool use, and multi-step execution",
     envVar: "NVIDIA_WORKFLOW_MODEL",
     modelCandidates: [
-      NVIDIA_MODEL_IDS.nemotronSuper,
+      NVIDIA_MODEL_IDS.qwen4,
       NVIDIA_MODEL_IDS.nemotronUltra,
       NVIDIA_MODEL_IDS.nemotronLightning,
     ],
-    manualAlternatives: [NVIDIA_MODEL_IDS.kimiK2_6],
   },
   screen_analysis: {
     situation: "Screenshots, images, documents, video, and audio understanding",
     envVar: "NVIDIA_VISION_MODEL",
     modelCandidates: [
       NVIDIA_MODEL_IDS.nemotronOmni,
-      NVIDIA_MODEL_IDS.llama3_2Vision,
+      NVIDIA_MODEL_IDS.qwen4,
     ],
-    manualAlternatives: [NVIDIA_MODEL_IDS.kimiK2_6],
   },
 };
 

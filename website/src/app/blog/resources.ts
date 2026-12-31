@@ -5,7 +5,6 @@ export const RESOURCE_GROUPS = [
     id: "products",
     label: "Products",
     links: [
-      { href: "/", label: "Rearvy Labs" },
       ...REARVY_PLATFORMS.map(({ href, name }) => ({ href, label: name })),
     ],
   },

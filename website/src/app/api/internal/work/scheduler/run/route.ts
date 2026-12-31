@@ -42,6 +42,15 @@ const AGENT_REVIEW_EVERY_MS = 10 * 60_000;
 let lastAgentReviewAt = 0;
 
 async function runWorkScheduler(limit: number) {
+  after(async () => {
+    try {
+      const [{ pollStaffing }, { cleanup }] = await Promise.all([
+        import("@/lib/manpower/sync"), import("@/lib/manpower/store")
+      ]);
+      const jobs = await Promise.allSettled([cleanup(), pollStaffing()]);
+      if (jobs.some(job => job.status === "rejected")) console.warn("staffing.scheduler.retry");
+    } catch { console.warn("staffing.scheduler.unavailable"); }
+  });
   const missionRecovery = await recoverExpiredMissionCycles(adminDb, { limit });
   // Settle usage a crashed worker left reserved before deciding who is due, so
   // a refund lands before the next claim is judged against the allowance.

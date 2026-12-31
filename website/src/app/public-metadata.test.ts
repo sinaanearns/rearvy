@@ -13,10 +13,11 @@ import { metadata as downloadMetadata } from "./download/layout";
 import GlimsHomePage, { metadata as glimsMetadata } from "./glims/page";
 import { metadata as myaicrmMetadata } from "./myaicrm/page";
 import {
-  default as HomePage,
-  metadata as homeMetadata,
+  default as LabsPage,
+  metadata as labsMetadata,
   REARVY_LABS_HEADING,
-} from "./page";
+} from "./labs/page";
+import HomePage, { metadata as homeMetadata } from "./page";
 import { getHomepageStructuredData } from "@/lib/seo/homepage";
 import { enterpriseIndustries } from "@/components/public/home/enterprise-industries";
 import { metadata as privacyMetadata } from "./privacy-policy/page";
@@ -25,6 +26,7 @@ import { metadata as termsMetadata } from "./terms/page";
 
 const publicMetadata = [
   ["/", homeMetadata],
+  ["/labs", labsMetadata],
   ["/ai", aiMetadata],
   ["/glims", glimsMetadata],
   ["/myaicrm", myaicrmMetadata],
@@ -57,6 +59,7 @@ test("the Glims homepage links visitors to early access", () => {
 test("homepage metadata describes the product without free or ad-free claims", () => {
   for (const [pathname, metadata] of [
     ["/", homeMetadata],
+    ["/labs", labsMetadata],
     ["/ai", aiMetadata],
   ] as const) {
     const combined = [
@@ -87,17 +90,17 @@ test("homepage metadata describes the product without free or ad-free claims", (
   }
 });
 
-test("Rearvy Labs homepage (/) and Rearvy AI homepage (/ai) expose expected titles and taglines", () => {
+test("Rearvy Labs (/labs) and the Rearvy AI homepage (/) expose expected titles and taglines", () => {
   assert.equal(REARVY_LABS_HEADING, "Welcome to Rearvy Labs");
-  assert.match(String(homeMetadata.title), /^Rearvy Labs \|/);
-  assert.ok(String(homeMetadata.title).length <= 60);
-  assert.equal(homeMetadata.openGraph?.title, homeMetadata.title);
-  assert.equal(homeMetadata.twitter?.title, homeMetadata.title);
-  assert.equal(homeMetadata.openGraph?.description, homeMetadata.description);
-  assert.equal(homeMetadata.twitter?.description, homeMetadata.description);
-  assert.ok(String(homeMetadata.description).length <= 160);
-  assert.deepEqual(homeMetadata.robots, { index: true, follow: true });
-  assert.equal(homeMetadata.alternates?.canonical, "/");
+  assert.equal(labsMetadata.title, "Rearvy Rearvy Labs");
+  assert.ok(String(labsMetadata.title).length <= 60);
+  assert.equal(labsMetadata.openGraph?.title, labsMetadata.title);
+  assert.equal(labsMetadata.twitter?.title, labsMetadata.title);
+  assert.equal(labsMetadata.openGraph?.description, labsMetadata.description);
+  assert.equal(labsMetadata.twitter?.description, labsMetadata.description);
+  assert.ok(String(labsMetadata.description).length <= 160);
+  assert.deepEqual(labsMetadata.robots, { index: true, follow: true });
+  assert.equal(labsMetadata.alternates?.canonical, "/labs");
 
   assert.equal(REARVY_TAGLINE, "Your personal AI assistant");
   assert.match(String(aiMetadata.title), /^Rearvy AI \| AI Business Operating System/);
@@ -108,11 +111,21 @@ test("Rearvy Labs homepage (/) and Rearvy AI homepage (/ai) expose expected titl
   assert.equal(aiMetadata.twitter?.description, aiMetadata.description);
   assert.ok(String(aiMetadata.description).length <= 160);
   assert.deepEqual(aiMetadata.robots, { index: true, follow: true });
-  assert.equal(aiMetadata.alternates?.canonical, "/ai");
+  assert.equal(aiMetadata.alternates?.canonical, "/");
+});
+
+test("the AI homepage and /ai lead to Labs only through the brand logo", () => {
+  assert.equal(HomePage, AiHomePage);
+  assert.equal(homeMetadata.alternates?.canonical, "/");
+  const html = renderToStaticMarkup(createElement(HomePage));
+  assert.match(html, /Your personal AI assistant/);
+  assert.doesNotMatch(html, /Welcome to Rearvy Labs/);
+  assert.equal(html.split('href="/labs"').length - 1, 1);
+  assert.match(html, /<a[^>]*aria-label="Rearvy Labs"[^>]*href="\/labs"[^>]*><img/);
 });
 
 test("Rearvy Labs homepage links to Rearvy AI, Glims, MyAICrm, Rearvy Auth, and only the Labs plan while /ai hosts the tier plans", () => {
-  const homeHtml = renderToStaticMarkup(createElement(HomePage));
+  const homeHtml = renderToStaticMarkup(createElement(LabsPage));
   assert.match(homeHtml, /Welcome to Rearvy Labs/);
   for (const href of [
     "/ai",
@@ -129,7 +142,7 @@ test("Rearvy Labs homepage links to Rearvy AI, Glims, MyAICrm, Rearvy Auth, and 
     "/coming-soon?plan=business",
     "/coming-soon?plan=enterprise",
   ]) {
-    assert.ok(!homeHtml.includes(`href="${excludedHref}"`), `unexpected tier link on /: ${excludedHref}`);
+    assert.ok(!homeHtml.includes(`href="${excludedHref}"`), `unexpected tier link on /labs: ${excludedHref}`);
   }
 
   const aiHtml = renderToStaticMarkup(createElement(AiHomePage));
@@ -145,7 +158,7 @@ test("Rearvy Labs homepage links to Rearvy AI, Glims, MyAICrm, Rearvy Auth, and 
 });
 
 test("Rearvy Labs platform cards pair each product with its local logo and homepage link", () => {
-  const html = renderToStaticMarkup(createElement(HomePage));
+  const html = renderToStaticMarkup(createElement(LabsPage));
   assert.match(html, /<ul aria-label="Rearvy Labs apps"/);
   assert.deepEqual(
     Array.from(html.matchAll(/<article aria-labelledby="home-platform-([^"]+)"/g), (match) => match[1]),
@@ -184,7 +197,7 @@ test("Rearvy Labs platform cards pair each product with its local logo and homep
 });
 
 test("Stride has a branded homepage card and a product-specific preview", async () => {
-  const home = renderToStaticMarkup(createElement(HomePage));
+  const home = renderToStaticMarkup(createElement(LabsPage));
   assert.equal(home.split(">Stride</h3>").length - 1, 1);
   const card = home.match(/<article aria-labelledby="home-platform-stride"[^>]*>(.*?)<\/article>/)?.[1];
   assert.ok(card);

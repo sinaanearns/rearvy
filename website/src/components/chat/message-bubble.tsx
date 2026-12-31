@@ -3,10 +3,15 @@
 import type { UIMessage } from "ai";
 import { sanitizeAssistantText } from "@/lib/ai/sanitize";
 import { cn } from "@/lib/utils";
-import { UserRound, Copy, Check, Lightbulb, Brain, Plug } from "lucide-react";
+import { UserRound, Copy, Check, Lightbulb, Brain, Plug, SmilePlus } from "lucide-react";
+import { CHAT_REACTION_OPTIONS } from "@/lib/chat/chat-emotion";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { printChatReply } from "@/lib/chat/print-chat-reply";
+import { StaffingReply } from "./staffing";
+import { resultId } from "@/lib/manpower/routing";
+import { ChatReplyPdf } from "./chat-reply-pdf";
+import { recordedVoiceUrl } from "@/lib/chat/voice-note";
+import { ChatVoiceNote } from "./chat-voice-note";
 import {
   Tooltip,
   TooltipContent,
@@ -36,11 +41,15 @@ import { toast } from "sonner";
 
 interface MessageBubbleProps {
   message: UIMessage;
+  requestText?: string;
   isLoading?: boolean;
   /** Only questions in the newest message can still be answered. */
   isLatestMessage?: boolean;
   chatId?: string;
   browserCardMode?: "full" | "details";
+  userReaction?: string | null;
+  assistantReaction?: string | null;
+  onReact?: (messageId: string, reaction: string | null) => void | Promise<void>;
   onToolOutput?: (params: {
     tool: string;
     toolCallId: string;
@@ -187,15 +196,14 @@ function shouldRenderToolPart(
   const toolName = resolveToolName(part);
   const payload = getToolPartPayload(part);
 
+  if (part.state === "approval-requested" || part.state === "approval-responded") return true;
   if (isWebToolName(toolName) || HIDDEN_TOOL_NAMES.has(toolName)) {
     return false;
   }
 
   if (
     toolName === "askUser" ||
-    toolName === "requestBrowserConnection" ||
-    part.state === "approval-requested" ||
-    part.state === "approval-responded"
+    toolName === "requestBrowserConnection"
   ) {
     return true;
   }
@@ -474,6 +482,112 @@ function CopyMessageButton({
   );
 }
 
+const QUICK_REACTIONS = CHAT_REACTION_OPTIONS.filter((item) => item.quick);
+const MORE_REACTIONS = CHAT_REACTION_OPTIONS.filter((item) => !item.quick);
+
+function MessageReactionButton({
+  activeReaction,
+  onSelect,
+  className,
+  align = "left",
+}: {
+  activeReaction?: string | null;
+  onSelect: (emoji: string | null) => void;
+  className?: string;
+  align?: "left" | "right";
+}) {
+  const [open, setOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+
+  return (
+    <div className={cn("relative", className)}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="React to message"
+            aria-expanded={open}
+            onClick={() => setOpen((prev) => !prev)}
+            className="h-9 w-9 rounded-[8px] border border-border/60 bg-card/85 text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-card hover:text-foreground dark:border-white/10 dark:bg-white/[0.045] dark:hover:bg-white/[0.09]"
+          >
+            <SmilePlus className="h-3.5 w-3.5" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          React
+        </TooltipContent>
+      </Tooltip>
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="Choose reaction"
+          className={cn(
+            "absolute bottom-full z-30 mb-1.5 flex flex-col gap-1 rounded-[12px] border border-border/70 bg-popover p-1.5 shadow-lg backdrop-blur-md",
+            align === "right" ? "right-0" : "left-0"
+          )}
+        >
+          <div className="flex items-center gap-0.5">
+            {QUICK_REACTIONS.map((item) => {
+              const selected = activeReaction === item.emoji;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-label={item.label}
+                  onClick={() => {
+                    onSelect(selected ? null : item.emoji);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-full text-sm transition-transform hover:scale-110 hover:bg-accent",
+                    selected && "bg-primary/15 ring-1 ring-primary/50"
+                  )}
+                >
+                  {item.emoji}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              aria-label={showMore ? "Fewer reactions" : "More reactions"}
+              onClick={() => setShowMore((prev) => !prev)}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              {showMore ? "−" : "+"}
+            </button>
+          </div>
+          {showMore ? (
+            <div className="flex items-center gap-0.5 border-t border-border/40 pt-1">
+              {MORE_REACTIONS.map((item) => {
+                const selected = activeReaction === item.emoji;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-label={item.label}
+                    onClick={() => {
+                      onSelect(selected ? null : item.emoji);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "flex h-7 w-7 items-center justify-center rounded-full text-sm transition-transform hover:scale-110 hover:bg-accent",
+                      selected && "bg-primary/15 ring-1 ring-primary/50"
+                    )}
+                  >
+                    {item.emoji}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** The features a reply used that ran to completion, in order, for the "what next" suggestion. */
 function finishedToolsOf(message: UIMessage) {
   return (message.parts ?? [])
@@ -483,14 +597,21 @@ function finishedToolsOf(message: UIMessage) {
 
 export function MessageBubble({
   message,
+  requestText = "",
   isLoading = false,
   isLatestMessage = true,
   chatId,
   browserCardMode = "full",
+  userReaction = null,
+  assistantReaction = null,
+  onReact,
   onToolOutput,
   onToolApprovalResponse,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
+  const recorded = isUser ? recordedVoiceUrl(message.parts) : undefined;
+  const voiceBubble = (isUser || !isLoading) && Boolean(recorded || (chatId && asRecord(message.metadata)?.voiceNote === true));
+  const userTranscript = isUser ? message.parts.filter(p => p.type === "text").map(p => p.text).join("\n\n") : "";
   const [isCopied, setIsCopied] = useState(false);
   const [isReasoningOpen, setIsReasoningOpen] = useState(true);
   // Questions render after the reply text so they sit right above the chat
@@ -571,6 +692,9 @@ export function MessageBubble({
 
   const webSources = isUser ? { query: null, sources: [] } : extractWebSources(message.parts);
   const hasAssistantErrors = !isUser && hasAssistantToolErrors(message.metadata);
+  const pdfRequest = !isLoading && !hasAssistantErrors && requestText &&
+    !message.parts?.some(part => isToolPart(part) && resolveToolName(part) === "generateDocument" && part.state === "output-available")
+    ? requestText : "";
   const hasRenderableToolPart = isUser
     ? false
     : (message.parts ?? []).some((part) => {
@@ -657,20 +781,47 @@ export function MessageBubble({
 
         {message.parts?.map((part, index) => {
           if (part.type === "text" && part.text) {
-            if (!isUser) return null;
+            if (!isUser || voiceBubble) return null;
 
             return (
               <div
                 key={index}
                 className="group flex max-w-full items-start justify-end gap-2"
               >
+                {onReact ? (
+                  <MessageReactionButton
+                    activeReaction={userReaction}
+                    onSelect={(emoji) => void onReact(message.id, emoji)}
+                    className="mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                    align="right"
+                  />
+                ) : null}
                 <CopyMessageButton
                   copied={isCopied}
                   onCopy={handleCopy}
                   className="mt-0.5 shrink-0 opacity-70 group-hover:opacity-100"
                 />
-                <div className="w-fit max-w-full rounded-[8px] border border-border/70 bg-muted/70 px-4 py-3 text-[15px] leading-6 text-foreground shadow-sm dark:border-white/10 dark:bg-white/[0.075] dark:text-white dark:shadow-[0_14px_42px_rgba(0,0,0,0.28)]">
-                  <div className="whitespace-pre-wrap break-words">{part.text}</div>
+                <div className="relative w-fit max-w-full rounded-[8px] border border-border/70 bg-muted/70 px-4 py-3 text-[15px] leading-6 text-foreground shadow-sm dark:border-white/10 dark:bg-white/[0.075] dark:text-white dark:shadow-[0_14px_42px_rgba(0,0,0,0.28)]">
+                  {assistantReaction ? (
+                    <span
+                      aria-label={`Assistant reacted ${assistantReaction}`}
+                      title="Reaction"
+                      className="absolute -bottom-2.5 -left-2.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full border border-border/70 bg-card px-1 text-xs shadow-sm dark:border-white/15 dark:bg-zinc-900"
+                    >
+                      {assistantReaction}
+                    </span>
+                  ) : null}
+                  {userReaction ? (
+                    <button
+                      type="button"
+                      aria-label={`Remove your ${userReaction} reaction`}
+                      onClick={() => onReact?.(message.id, null)}
+                      className="absolute -top-2.5 -right-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full border border-border/70 bg-card px-1 text-xs shadow-sm transition hover:scale-105 dark:border-white/15 dark:bg-zinc-900"
+                    >
+                      {userReaction}
+                    </button>
+                  ) : null}
+                  <div className="whitespace-pre-wrap break-words">{part.text.replace(/^Manpower request #[a-f0-9-]{36}$/i, "Private workspace request")}</div>
                 </div>
               </div>
             );
@@ -700,6 +851,7 @@ export function MessageBubble({
           }
 
           if (part.type === "file") {
+            if (recorded) return null;
             const mediaType = partRecord?.contentType || partRecord?.mediaType;
             const mediaKind = getRenderableMessageFileKind(mediaType);
             const fileSrc = mediaKind
@@ -823,29 +975,45 @@ export function MessageBubble({
           return null;
         })}
 
-        {!isUser && processedTextParts.map((text, index) => (
+        {voiceBubble && (
+          <ChatVoiceNote chatId={chatId ?? ""} messageId={message.id} recorded={recorded} isUser={isUser} requestText={pdfRequest} transcript={isUser ? userTranscript : processedTextParts.join("\n\n")} />
+        )}
+
+        {!isUser && !voiceBubble && processedTextParts.map((text, index) => (
           <div
             key={`assistant-text-${index}`}
             className="group relative w-full min-w-0 max-w-[48rem] text-foreground sm:pl-1"
           >
-            <div className="py-1 pr-11 sm:pr-12">
-              <ChatMarkdown content={text} />
-              {index === processedTextParts.length - 1 && !isLoading && (
-                <Button type="button" size="sm" variant="ghost" onClick={() => {
-                  try {
-                    printChatReply(processedTextParts.join("\n\n"));
-                  } catch {
-                    toast.error("Could not open the print dialog.");
-                  }
-                }}>Save PDF</Button>
+            <div className="py-1 pr-20 sm:pr-22">
+              {resultId(text) ? <StaffingReply id={resultId(text)!} /> : <ChatMarkdown content={text} />}
+              {!resultId(text) && index === processedTextParts.length - 1 && !isLoading && (
+                <ChatReplyPdf requestText={pdfRequest} text={processedTextParts.join("\n\n")} />
               )}
             </div>
-            <CopyMessageButton
-              copied={isCopied}
-              onCopy={handleCopy}
-              className="absolute right-0 top-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-              tooltipSide="left"
-            />
+            {index === processedTextParts.length - 1 && userReaction ? (
+              <button
+                type="button"
+                aria-label={`Remove your ${userReaction} reaction`}
+                onClick={() => onReact?.(message.id, null)}
+                className="mt-1 inline-flex h-6 items-center gap-1 rounded-full border border-border/70 bg-card px-2 text-xs shadow-sm transition hover:scale-105 dark:border-white/15 dark:bg-zinc-900"
+              >
+                <span>{userReaction}</span>
+              </button>
+            ) : null}
+            <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+              {onReact && !isLoading ? (
+                <MessageReactionButton
+                  activeReaction={userReaction}
+                  onSelect={(emoji) => void onReact(message.id, emoji)}
+                  align="right"
+                />
+              ) : null}
+              <CopyMessageButton
+                copied={isCopied}
+                onCopy={handleCopy}
+                tooltipSide="left"
+              />
+            </div>
           </div>
         ))}
         

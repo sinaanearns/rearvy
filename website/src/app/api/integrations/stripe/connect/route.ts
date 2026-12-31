@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
   const authUrl = `https://connect.stripe.com/oauth/authorize?${params.toString()}`;
 
   log.info("Redirecting user to Stripe Connect.", { userId: user.uid });
-  const response = NextResponse.redirect(authUrl);
+  const response = request.headers.get("accept")?.includes("application/json") ? NextResponse.json({url:authUrl}) : NextResponse.redirect(authUrl);
   setOAuthSessionCookies(response, "stripe_oauth", state, user.uid);
   return response;
 }

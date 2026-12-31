@@ -119,6 +119,7 @@ type DriveStep = {
 interface BrowserLiveViewerProps {
   sessionId: string;
   allowManualControl?: boolean;
+  onReady?: () => void;
   onClose?: () => void;
 }
 
@@ -247,6 +248,7 @@ function buildBrowserEvidenceReport(session: BrowserSessionPayload) {
 export function BrowserLiveViewer({
   sessionId,
   allowManualControl = true,
+  onReady,
   onClose,
 }: BrowserLiveViewerProps) {
   const [session, setSession] = useState<BrowserSessionPayload | null>(null);
@@ -775,6 +777,10 @@ export function BrowserLiveViewer({
       setUploadingFile(false);
     }
   };
+
+  useEffect(() => {
+    if (session?.isRunning && (session.interactiveLiveViewUrl || session.liveViewUrl || session.screenshotDataUrl)) onReady?.();
+  }, [session, onReady]);
 
   if (loading && !session) {
     return (

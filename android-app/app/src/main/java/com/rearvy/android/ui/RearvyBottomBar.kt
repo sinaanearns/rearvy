@@ -71,7 +71,7 @@ internal fun RearvyBottomBar(
     val allowanceDescription = remaining?.let {
         if (it > 0f && it < 0.01f) "Less than 1% of daily AI allowance remaining"
         else "${(it * 100).roundToInt()}% of daily AI allowance remaining"
-    }
+    } ?: dailyUsage?.takeIf { it.status == "tracked" }?.used?.let { "$it AI requests today" }
     val selectedPosition = when (currentRoute) {
         RearvyRoute.CHAT -> 0f
         RearvyRoute.APPS -> 1f

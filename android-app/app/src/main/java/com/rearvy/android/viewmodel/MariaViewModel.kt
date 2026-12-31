@@ -125,7 +125,9 @@ class MariaViewModel(
     fun cancelListening() = engine.cancelListening()
 
     fun sendTextToMaria(prompt: String, onTurnFinished: (() -> Unit)? = null) =
-        engine.sendTextToMaria(prompt, onTurnFinished)
+        engine.sendTextToMaria(prompt, onTurnFinished = onTurnFinished)
+
+    fun askVision(question: String) = engine.sendTextToMaria(question, includeVision = true)
 
     fun setScreenUri(uri: Uri?) = engine.setScreenUri(uri)
 

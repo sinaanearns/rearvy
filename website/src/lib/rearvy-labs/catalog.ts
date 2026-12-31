@@ -10,7 +10,6 @@ export const PUBLIC_SKY_NAV_LINKS: readonly SkyNavLink[] = [
 ];
 
 export const PUBLIC_SKY_FOOTER_LINKS: readonly SkyFooterLink[] = [
-  { href: "/", label: "Rearvy Labs" },
   { href: "/ai", label: "Rearvy AI" },
   { href: "/glims", label: "Glims" },
   { href: "/myaicrm", label: "MyAICrm" },

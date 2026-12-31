@@ -1,4 +1,5 @@
 import { dailyAiUsageSchema, type DailyAiUsage } from "./daily-ai-usage";
+import { chatApi } from "./chat-api";
 
 export type DailyAiUsageLoader = {
   userId: string;
@@ -17,7 +18,7 @@ export async function loadDailyAiUsage({ userId, getHeaders, getCurrentUserId, s
   checkOwner();
   const headers = await getHeaders();
   checkOwner();
-  const response = await fetcher("/api/ai/usage", { headers, cache: "no-store", signal });
+  const response = await fetcher(chatApi("/api/ai/usage"), { headers, cache: "no-store", signal });
   checkOwner();
   if (!response.ok) throw new Error(response.status === 401 ? "Sign in again to check your AI usage." : "Your daily AI usage is temporarily unavailable.");
   const payload: unknown = await response.json();

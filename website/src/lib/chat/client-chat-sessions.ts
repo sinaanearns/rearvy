@@ -1,6 +1,7 @@
 "use client";
 
 import { chatApi } from "@/lib/chat/chat-api";
+import { desktopProvider, providerFetch } from "./desktop-provider";
 import { Chat } from "@ai-sdk/react";
 import { computerTaskDescriptor, initializeComputerUseClient, startComputerTask } from "@/lib/computer-use/client";
 import { requireVoicePermission } from "@/lib/desktop/voice-permissions";
@@ -37,6 +38,21 @@ export type ChatMessageMetadata = {
 };
 
 export type PersistentChatMessage = UIMessage<ChatMessageMetadata>;
+
+/** Resolve in the originating session even if the user changes chats before IPC completes. */
+export async function answerDeviceQuestion(
+  chat: Chat<PersistentChatMessage>, question: string, read: () => Promise<string>
+) {
+  const id = crypto.randomUUID();
+  const metadata = { localDevice: true };
+  chat.messages = [...chat.messages,
+    { id: crypto.randomUUID(), role: "user", metadata, parts: [{ type: "text", text: question }] },
+    { id, role: "assistant", metadata, parts: [{ type: "text", text: "Checking this PC…" }] },
+  ];
+  const result = await read().catch(() => "I couldn’t read that on this PC.");
+  chat.messages = chat.messages.map(message => message.id === id
+    ? { ...message, parts: [{ type: "text", text: result }] } : message);
+}
 
 type SessionRequestState = {
   /** Set for chats that belong to a feature rather than the person's chat list (Maria). */
@@ -321,18 +337,24 @@ export function getOrCreateChatClientSession(params: {
       }
       // The model can ask to look at the screen (lookAtScreen). Maria's dock waits
       // for its reply and does this itself; every other chat does it here.
-      if (params.surface !== "maria") void followUpWithScreen(chat, event.messages);
+      if (!desktopProvider(requestState.aiModel) && params.surface !== "maria") void followUpWithScreen(chat, event.messages);
     },
     transport: new DefaultChatTransport<PersistentChatMessage>({
       api: chatApi("/api/chat"),
+      fetch: providerFetch,
       prepareSendMessagesRequest: async ({
         api,
         id,
-        messages,
+        messages: history,
         body,
         trigger,
         messageId,
       }) => {
+        const messages = history.filter(message => !message.metadata?.localDevice);
+        const provider = desktopProvider(requestState.aiModel);
+        if (provider) {
+          return { api: "rearvy-provider:" + provider, body: { messages } };
+        }
         const safeBody = isRecord(body) ? body : {};
         const fallbackUserText = extractLatestUserTextFromRequest(
           messages,
@@ -375,7 +397,9 @@ export function getOrCreateChatClientSession(params: {
           api,
           body: {
             id,
-            messages,
+            messages: messages.map((message, index) => index === messages.length - 1 ? message : {
+              ...message, parts: message.parts.filter(part => part.type !== "file" || part.filename !== "Rearvy-voice-note"),
+            }),
             trigger,
             messageId,
             ...safeBody,
@@ -383,6 +407,7 @@ export function getOrCreateChatClientSession(params: {
             chatId: requestState.chatId,
             projectId: requestState.projectId,
             aiModel: requestState.aiModel,
+            computerApprovalUI: requestState.surface !== "maria",
             chatPermissionMode: requestState.chatPermissionMode,
             thinkingMode: requestState.thinkingMode,
             desktopPlatform: requestState.desktopPlatform,

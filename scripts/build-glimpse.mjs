@@ -18,8 +18,7 @@ if (process.env.GLIMS_WEB_ORIGIN) {
   process.exit(0);
 }
 if (!source) {
-  console.log('Skipping optional Glims export. Set GLIMS_WEB_SOURCE to include it.');
-  process.exit(0);
+  throw new Error('Set GLIMS_WEB_ORIGIN to the independent Glims deployment, or ensure Glims/glims-web is present.');
 }
 const app = path.resolve(source);
 const target = path.join(root, 'website/public/glims');

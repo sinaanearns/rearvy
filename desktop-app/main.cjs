@@ -64,6 +64,7 @@ const { LocalJobRunner, setupLocalJobIPC } = require("./lib/local-job-runner.cjs
 const { setupWindowsComputerIPC } = require("./lib/windows-computer-ipc.cjs");
 const { pasteDictationText } = require("./lib/dictation-paste.cjs");
 const { createMeetingNotetaker } = require("./lib/meeting-notetaker.cjs");
+const { createWindowsVoiceNoteRenderer } = require("./lib/windows-voice-note.cjs");
 const { createWorkCaptureStore } = require("./lib/work-capture-store.cjs");
 const { createWorkTimeline, spawnForegroundProbe } = require("./lib/work-timeline.cjs");
 const { createWorkFileWatcher } = require("./lib/work-files.cjs");
@@ -1118,6 +1119,17 @@ function registerDesktopPermissionHandlers() {
     }
 
     const requestOrigin = details?.securityOrigin || details?.requestingOrigin || webContents?.getURL?.();
+    if (process.platform === "win32" && permission === "media" && details?.mediaTypes?.includes("video")) {
+      if (!isTrustedDesktopOrigin(requestOrigin) || webContents !== mainWindow?.webContents ||
+          details.isMainFrame === false || !mainWindow.isFocused()) return callback(false);
+      void dialog.showMessageBox(mainWindow, {
+        type: "question", title: "Rearvy camera access", message: "Allow Rearvy to use your camera?",
+        detail: "Maria Vision sends one frame per question. Stop sharing to turn off the camera.",
+        buttons: ["Allow this time", "Cancel"], defaultId: 1, cancelId: 1,
+      }).then(({response}) => callback(response === 0 && !webContents.isDestroyed() &&
+          isTrustedDesktopOrigin(webContents.getURL())), () => callback(false));
+      return;
+    }
     callback(isTrustedDesktopOrigin(requestOrigin));
   });
 
@@ -2681,6 +2693,11 @@ app.whenReady().then(async () => {
     log.info("[Rearvy] Preload bridge ready:", data);
   });
 
+  const providerRequest = require("./lib/chat-providers.cjs").createProviders(path.join(app.getPath("userData"), "chat-providers"));
+  ipcMain.handle("desktop:chat-provider", (event, payload) => {
+    if (!isMainWindowSender(event)) throw new Error("Invalid provider requester.");
+    return providerRequest(payload);
+  });
   const partnerWorkspace = createPartnerWorkspaceLauncher(BrowserWindow, process.env.REARVY_DESKTOP_PARTNER_ISSUER);
   ipcMain.handle("desktop:partner-apps:close-all", (event) => {
     if (!isMainWindowSender(event)) throw new Error("Invalid workspace requester.");
@@ -3420,6 +3437,31 @@ app.whenReady().then(async () => {
     });
     notification.show();
     return { ok: true };
+  });
+
+  const renderVoiceNote = createWindowsVoiceNoteRenderer();
+  if (process.platform === "win32") {
+    const { runWindowsHelper, deviceFact } = require("./lib/windows-perception.cjs");
+    ipcMain.handle("desktop:windows:ocr", (event, bytes) => {
+      if (!isMainWindowSender(event)) throw Error("Untrusted OCR request.");
+      return runWindowsHelper("ocr", bytes);
+    });
+    ipcMain.handle("desktop:windows:device-fact", (event, kind) => {
+      if (!isMainWindowSender(event)) throw Error("Untrusted device question.");
+      return deviceFact(kind);
+    });
+    ipcMain.handle("desktop:windows:transcribe", async (event, bytes) => {
+      const allowed = () => (isMainWindowSender(event) || isDictationOverlaySender(event)) &&
+        allowsVoicePermission("microphone");
+      if (!allowed()) throw Error("Microphone access is required.");
+      const text = await runWindowsHelper("speech", bytes);
+      if (!allowed()) throw Error("Microphone permission changed.");
+      return text;
+    });
+  }
+  ipcMain.handle("desktop:system:render-voice-note", (event, text) => {
+    if (!isMainWindowSender(event)) throw new Error("Voice notes are available only in the Rearvy window.");
+    return renderVoiceNote(text);
   });
 
   ipcMain.handle("desktop:system:capture-screen", async (event, opts = {}) => {

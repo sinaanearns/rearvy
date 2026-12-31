@@ -65,6 +65,14 @@ function getTextContent(message: DisplayMessage) {
     .trim();
 }
 
+/** Only the adjacent user turn can request an export of this reply. */
+export function replyRequest(messages: readonly DisplayMessage[], index: number): string {
+  const previous = messages[index - 1];
+  return messages[index]?.role === "assistant" && previous?.role === "user"
+    ? getTextContent(previous)
+    : "";
+}
+
 function isSyntheticExecutionPrompt(message: DisplayMessage) {
   if (message.role !== "user") {
     return false;

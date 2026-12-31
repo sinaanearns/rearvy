@@ -1,0 +1,52 @@
+.desktop-demo {
+  font-size: 2.46cqw;
+  line-height: 1.35;
+}
+.desktop-progress { opacity: 0; }
+.desktop-pointer { transform: translate(4em, 5em); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .desktop-demo [class*="desktop-"] {
+    animation-duration: 10s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+  }
+  .desktop-demo[data-playing="false"] * { animation-play-state: paused; }
+  .desktop-panel { animation-name: computer-open; }
+  .desktop-progress { animation-name: computer-check; }
+  .desktop-filter { animation-name: computer-select; }
+  .desktop-pointer { animation-name: computer-move; }
+  .desktop-bar { transform-origin: bottom; animation-name: computer-chart; }
+  .desktop-total { animation-name: computer-total; }
+  .desktop-result { animation-name: computer-report; }
+
+  @keyframes computer-open {
+    0%, 5%, 100% { opacity: 0; transform: translateX(35%); }
+    13%, 94% { opacity: 1; transform: none; }
+  }
+  @keyframes computer-check {
+    0%, 4%, 55%, 100% { opacity: 0; }
+    9%, 51% { opacity: 1; }
+  }
+  @keyframes computer-move {
+    0%, 16%, 49%, 100% { transform: translate(4em, 5em); }
+    29%, 36% { transform: none; }
+    32% { transform: scale(0.8); }
+  }
+  @keyframes computer-select {
+    0%, 29%, 39%, 100% { transform: none; }
+    32% { transform: scale(0.94); background: #c7d2fe; }
+  }
+  @keyframes computer-chart {
+    0%, 34%, 100% { transform: scaleY(0); }
+    47%, 96% { transform: scaleY(1); }
+  }
+  @keyframes computer-total {
+    0%, 35%, 100% { opacity: 0; }
+    43%, 96% { opacity: 1; }
+  }
+  @keyframes computer-report {
+    0%, 55%, 100% { transform: translateY(0.8em); opacity: 0; }
+    61%, 94% { transform: none; opacity: 1; }
+  }
+}

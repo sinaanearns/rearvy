@@ -4,6 +4,7 @@ import java.util.Locale
 
 /** Direct user commands only. Never run text extracted from images, web pages or model replies. */
 internal sealed interface PhoneCommand {
+    data class DeviceFact(val intent: LocalIntent) : PhoneCommand
     data class BackgroundTask(val goal: String) : PhoneCommand
     data class ResearchNote(val topic: String) : PhoneCommand
     data class ClockTimer(val seconds: Int) : PhoneCommand {
@@ -58,6 +59,7 @@ internal fun parsePhoneCommand(input: String): PhoneCommand? {
     parseClockTimer(text)?.let { return it }
     parseCalculation(text)?.let { return it }
     if (goal != null) return PhoneCommand.BackgroundTask(goal)
+    LocalIntent.predict(text)?.let { return PhoneCommand.DeviceFact(it) }
     if (text in setOf("cancel the phone timer", "cancel phone timer", "cancel phone timers", "stop keeping my phone awake")) return PhoneCommand.Cancel
     if (text in setOf("phone timer status", "show phone timers")) return PhoneCommand.Status
     if (text == "set up phone navigation") return PhoneCommand.NavigationSetup

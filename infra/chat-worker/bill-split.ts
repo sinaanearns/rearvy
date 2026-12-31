@@ -6,8 +6,14 @@ export function billSplit(turns: readonly Turn[]): string | undefined {
   const last = turns.at(-1);
   if (last?.role !== "user") return;
   const adjustment = /^(?:apply|take) (?:a )?(\d{1,3}) *(?:%|percent) discount,? (?:and )?then (?:add )?(\d{1,3}) *(?:%|percent) tax(?: to (?:that|the) total)?[.!]?(?: show (?:the )?(?:new )?total and (?:each share|per person)(?: to (?:two|2) decimals)?[.!]?)?$/i.exec(last.content.trim());
-  if (adjustment && turns.at(-2)?.role !== "assistant") return;
-  const original = adjustment ? turns.at(-3) : last;
+  // Maria can render a single reply as several assistant bubbles. Only
+  // traverse that reply, never skip a later user instruction or system turn.
+  let index = turns.length - 1;
+  if (adjustment) {
+    if (turns[index - 1]?.role !== "assistant") return;
+    do { index--; } while (turns[index]?.role === "assistant");
+  }
+  const original = turns[index];
   if (original?.role !== "user") return;
   const split = /^(?:[a-z]+\d+[: ]+)?(?:please )?split (SGD|USD|EUR|GBP|INR|AED|AUD|CAD) (\d{1,8})(?:\.(\d{1,2}))? (?:equally )?(?:among|between|across) ([1-9]\d{0,3})(?: people| persons| ways)?[.?!]?$/i.exec(original.content.trim());
   if (!split) return;

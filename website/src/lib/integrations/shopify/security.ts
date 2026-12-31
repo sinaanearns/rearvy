@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { parseJsonRecord } from "@/lib/ai/json-object";
 
-const SHOPIFY_DOMAIN_REGEX =
-  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.myshopify\.com$/;
+export { normalizeShopifyDomain } from "./domain";
 
 function safeCompare(a: string, b: string): boolean {
   const aBuf = Buffer.from(a, "utf8");
@@ -10,23 +9,6 @@ function safeCompare(a: string, b: string): boolean {
 
   if (aBuf.length !== bBuf.length) return false;
   return timingSafeEqual(aBuf, bBuf);
-}
-
-export function normalizeShopifyDomain(raw: string): string | null {
-  const trimmed = raw.trim().toLowerCase();
-  if (!trimmed) return null;
-
-  const noProtocol = trimmed.replace(/^https?:\/\//, "");
-  const hostOnly = noProtocol.split("/")[0];
-  const normalized = hostOnly.endsWith(".myshopify.com")
-    ? hostOnly
-    : `${hostOnly}.myshopify.com`;
-
-  if (!SHOPIFY_DOMAIN_REGEX.test(normalized)) {
-    return null;
-  }
-
-  return normalized;
 }
 
 export function isRecentShopifyTimestamp(
