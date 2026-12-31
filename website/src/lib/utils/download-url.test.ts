@@ -60,3 +60,8 @@ test("resolveMacDownloadUrl keeps valid http and https installer URLs", () => {
     "http://localhost:8080/Rearvy-mac-universal.dmg"
   );
 });
+
+test("retired Windows release links fall back to the public source repository", () => {
+  const old = "https://github.com/sinaanearns/rearvy-desktop-releases/releases/latest/download/RearvyUserSetup-x64.exe";
+  assert.equal(resolveWindowsDownloadUrl(old), "https://github.com/sinaanearns/rearvy/releases/latest/download/RearvyUserSetup-x64.exe");
+});

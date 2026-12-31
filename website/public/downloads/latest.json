@@ -1,16 +1,16 @@
 {
   "platform": "windows",
   "arch": "x64",
-  "version": "0.1.58",
+  "version": "0.1.59",
   "file": "RearvyUserSetup-x64.exe",
-  "versionedFile": "RearvyUserSetup-x64-0.1.58.exe",
+  "versionedFile": "RearvyUserSetup-x64-0.1.59.exe",
   "releaseMetadataFiles": [
     "latest.yml"
   ],
-  "generatedAt": "2026-12-31T09:29:23.918Z",
-  "fileSizeBytes": 488868168,
+  "generatedAt": "2026-12-31T14:41:33.662Z",
+  "fileSizeBytes": 487104120,
   "url": "https://github.com/sinaanearns/rearvy/releases/latest/download/RearvyUserSetup-x64.exe",
-  "githubRelease": "https://github.com/sinaanearns/rearvy/releases/tag/v0.1.58",
+  "githubRelease": "https://github.com/sinaanearns/rearvy/releases/tag/v0.1.59",
   "blockmapFile": "RearvyUserSetup-x64.exe.blockmap",
-  "versionedBlockmapFile": "RearvyUserSetup-x64-0.1.58.exe.blockmap"
+  "versionedBlockmapFile": "RearvyUserSetup-x64-0.1.59.exe.blockmap"
 }

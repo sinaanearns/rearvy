@@ -10,7 +10,7 @@ export const DEFAULT_MAC_DOWNLOAD_URL =
   "https://github.com/sinaanearns/rearvy/releases/latest/download/Rearvy-mac-universal.dmg";
 
 const staleDownloadUrlMarkers = [
-  "github.com/sinaanearns/rearvy/",
+  "github.com/sinaanearns/rearvy-desktop-releases/",
   "github.com/mutalvita-cyber/rearvy2.0/",
   "/releases/download/v0.1.0/",
   "Rearvy-win-x64.exe",
