@@ -7,7 +7,6 @@ import { AudioLines, ChevronRight, Loader2, HardDrive, Monitor, RefreshCw, Shiel
 import { getMeetingBridge, type MeetingSettings } from "@/lib/meetings/meeting-bridge";
 import { NOTES_ON_DEVICE_ONLY, localMeetings } from "@/lib/meetings/meeting-local";
 import type { MeetingListItem } from "@/lib/meetings/meeting-store";
-import { MariaCallPanel } from "@/components/meetings/maria-call-panel";
 import { cn } from "@/lib/utils";
 
 const STATUS_LABEL: Record<MeetingListItem["status"], string> = {
@@ -166,8 +165,6 @@ export function MeetingsList() {
           Refresh
         </button>
       </header>
-
-      <MariaCallPanel />
 
       <section
         aria-label="Notetaker status"

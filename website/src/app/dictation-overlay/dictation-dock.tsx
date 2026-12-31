@@ -18,6 +18,7 @@ import {
   getLocalVoiceFailureMessage,
   LocalVoiceTranscriptionError,
   transcribeWithLocalVoice,
+  isWindowsOfflineSpeech,
   type LocalVoiceDebugMetadata,
 } from "@/lib/audio/local-transcription";
 import {
@@ -1090,7 +1091,7 @@ export function DictationDock() {
   };
 
   const finishRecording = useCallback(async (
-    recording: { blob: Blob; metadata: LocalVoiceDebugMetadata } |
+    recording: { blob: Blob; metadata: LocalVoiceDebugMetadata; offline: boolean } |
       { segments: Promise<PromiseSettledResult<string>[]> },
     signal: AbortSignal,
   ) => {
@@ -1139,12 +1140,18 @@ export function DictationDock() {
         return;
       }
 
-      const transcript = await transcribeWithLocalVoice(recording.blob, recording.metadata, { signal });
+      const transcript = await transcribeWithLocalVoice(recording.blob, recording.metadata, { signal, offline: recording.offline });
       if (signal.aborted) return;
       if (!transcript.trim()) {
         throw new Error("No speech was detected.");
       }
 
+      if (recording.offline) {
+        const pasted = await bridge.insertText(transcript);
+        if (!pasted?.ok) throw new Error(pasted?.error || "Could not paste the transcript into the active app.");
+        showFeedback("Offline transcript pasted", "done");
+        return;
+      }
       setPhase("enhancing");
       const enhancement = await enhanceDictatedPrompt(transcript);
       if (signal.aborted) return;
@@ -1169,7 +1176,8 @@ export function DictationDock() {
   }, [setPhase, showFeedback]);
 
   const startRecording = useCallback(async (mode: DictationMode = "paste") => {
-    if (!onlineRef.current) {
+    const offline = isWindowsOfflineSpeech();
+    if (!onlineRef.current && !offline) {
       flashOffline();
       return;
     }
@@ -1266,6 +1274,7 @@ export function DictationDock() {
         if (mode === "clipboard") {
           if (blob.size >= LOCAL_VOICE_MIN_AUDIO_BYTES) {
             const segment = transcribeWithLocalVoice(blob, metadata, {
+              offline,
               sampleRate: 16_000,
               signal: AbortSignal.any([signal, AbortSignal.timeout(CLIPBOARD_SEGMENT_TIMEOUT_MS)]),
               getIdToken: async () => {
@@ -1293,7 +1302,7 @@ export function DictationDock() {
         }
         mediaRecorderRef.current = null;
         stopTracks();
-        void finishRecording(mode === "clipboard" ? { segments: Promise.all(segments) } : { blob, metadata }, signal);
+        void finishRecording(mode === "clipboard" ? { segments: Promise.all(segments) } : { blob, metadata, offline }, signal);
       };
 
       const stateResult = await window.electron?.dictation?.setActive(true);

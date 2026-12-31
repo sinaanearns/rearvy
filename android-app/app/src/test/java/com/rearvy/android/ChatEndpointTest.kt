@@ -8,7 +8,7 @@ class ChatEndpointTest {
     @Test
     fun productionChatAndHistoryUseTheWorker() {
         val client = RearvyApiClient({ null }, { "https://www.rearvy.com/" })
-        for (path in listOf("/api/chat", "/api/dashboard/chats", "/api/dashboard/chats?limit=10", "/api/dashboard/chats/abc")) {
+        for (path in listOf("/api/chat", "/api/ai/usage", "/api/chat/voice-notes/abc/message", "/api/dashboard/chats", "/api/dashboard/chats?limit=10", "/api/dashboard/chats/abc")) {
             assertEquals("https://rearvy-chat.sinaan030.workers.dev$path", client.endpoint(path))
         }
         for (path in listOf("dashboard/projects", "integrations/connected", "integrations/claude",

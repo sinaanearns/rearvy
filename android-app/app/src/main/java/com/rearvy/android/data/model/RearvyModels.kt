@@ -72,7 +72,11 @@ data class ChatMessageUi(
     val replyQuote: ChatReplyQuote? = null,
     val paceMariaReply: Boolean = false,
     val giphyGifId: String? = null,
-    val reactionGif: MariaReactionGif? = null
+    val reactionGif: MariaReactionGif? = null,
+    val voiceNote: Boolean = false,
+    val userReaction: String? = null,
+    val assistantReaction: String? = null,
+    val localVideo: java.io.File? = null
 )
 
 data class ToolCallUi(

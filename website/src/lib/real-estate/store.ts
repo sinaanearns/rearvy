@@ -142,13 +142,14 @@ function dataWithId<T>(id: string, data: FirebaseFirestore.DocumentData) {
 async function listWorkspaceRecords<T>(
   db: Firestore,
   collectionName: string,
-  scope: RealEstateWorkspaceScope
+  scope: RealEstateWorkspaceScope,
+  tx?: FirebaseFirestore.Transaction
 ): Promise<WorkspaceRecords<T>> {
-  const snapshot = await db
+  const query = db
     .collection(collectionName)
     .where("workspace_id", "==", scope.workspaceId)
-    .limit(MAX_WORKSPACE_RECORDS + 1)
-    .get();
+    .limit(MAX_WORKSPACE_RECORDS + 1);
+  const snapshot = tx ? await tx.get(query) : await query.get();
 
   const records = snapshot.docs
     .slice(0, MAX_WORKSPACE_RECORDS)
@@ -185,34 +186,37 @@ async function getWorkspaceRecord<T>(
 
 export function listRealEstateContacts(
   db: Firestore,
-  scope: RealEstateWorkspaceScope
+  scope: RealEstateWorkspaceScope,
+  tx?: FirebaseFirestore.Transaction
 ) {
   return listWorkspaceRecords<RealEstateContact>(
     db,
     COLLECTIONS.REAL_ESTATE_CONTACTS,
-    scope
+    scope, tx
   );
 }
 
 export function listRealEstateProperties(
   db: Firestore,
-  scope: RealEstateWorkspaceScope
+  scope: RealEstateWorkspaceScope,
+  tx?: FirebaseFirestore.Transaction
 ) {
   return listWorkspaceRecords<RealEstateProperty>(
     db,
     COLLECTIONS.REAL_ESTATE_PROPERTIES,
-    scope
+    scope, tx
   );
 }
 
 export function listRealEstateViewings(
   db: Firestore,
-  scope: RealEstateWorkspaceScope
+  scope: RealEstateWorkspaceScope,
+  tx?: FirebaseFirestore.Transaction
 ) {
   return listWorkspaceRecords<RealEstateViewing>(
     db,
     COLLECTIONS.REAL_ESTATE_VIEWINGS,
-    scope
+    scope, tx
   );
 }
 
@@ -304,7 +308,8 @@ export function getRealEstateInquirySuggestion(
 export async function saveRealEstateContact(
   db: Firestore,
   scope: RealEstateWorkspaceScope,
-  input: SaveRealEstateContactInput
+  input: SaveRealEstateContactInput,
+  createTx?: FirebaseFirestore.Transaction
 ) {
   assertRealEstateWriteAccess(scope);
   const now = new Date().toISOString();
@@ -407,14 +412,18 @@ export async function saveRealEstateContact(
     deleted_at: null,
   };
 
-  await docRef.set(contact, { merge: false });
+  if (createTx) {
+    if (existing) throw new Error("A create-only review cannot overwrite a record.");
+    createTx.create(docRef, contact);
+  } else await docRef.set(contact, { merge: false });
   return { contact, created: !existing };
 }
 
 export async function saveRealEstateProperty(
   db: Firestore,
   scope: RealEstateWorkspaceScope,
-  input: SaveRealEstatePropertyInput
+  input: SaveRealEstatePropertyInput,
+  createTx?: FirebaseFirestore.Transaction
 ) {
   assertRealEstateWriteAccess(scope);
   const now = new Date().toISOString();
@@ -468,14 +477,18 @@ export async function saveRealEstateProperty(
     deleted_at: null,
   };
 
-  await docRef.set(property, { merge: false });
+  if (createTx) {
+    if (existing) throw new Error("A create-only review cannot overwrite a record.");
+    createTx.create(docRef, property);
+  } else await docRef.set(property, { merge: false });
   return { property, created: !existing };
 }
 
 export async function createRealEstateViewing(
   db: Firestore,
   scope: RealEstateWorkspaceScope,
-  input: CreateRealEstateViewingInput
+  input: CreateRealEstateViewingInput,
+  createTx?: FirebaseFirestore.Transaction
 ) {
   assertRealEstateWriteAccess(scope);
   const [contact, property] = await Promise.all([
@@ -496,7 +509,7 @@ export async function createRealEstateViewing(
     input.startAt
   );
   const docRef = db.collection(COLLECTIONS.REAL_ESTATE_VIEWINGS).doc(id);
-  const existingSnapshot = await docRef.get();
+  const existingSnapshot = createTx ? await createTx.get(docRef) : await docRef.get();
   if (existingSnapshot.exists) {
     const existing = dataWithId<RealEstateViewing>(id, existingSnapshot.data() || {});
     if (existing.workspace_id !== scope.workspaceId) {
@@ -533,7 +546,8 @@ export async function createRealEstateViewing(
     deleted_at: null,
   };
 
-  await docRef.create(viewing);
+  if (createTx) createTx.create(docRef, viewing);
+  else await docRef.create(viewing);
   return { viewing, created: true, contact, property };
 }
 

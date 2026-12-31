@@ -1,6 +1,7 @@
 import {flightResearch, groupQuote, integerCalculation} from "./execution.ts";
 import {marketSymbol, marketOutcome} from "./market-report.ts";
 import {pdfPrompt} from "./chat-tools.ts";
+import {edgeChatUsage} from "./chat-usage.ts";
 
 type Row = {id:string, updated_at:string, [field:string]: unknown};
 type Cursor = Iterable<{value:string}>;
@@ -66,6 +67,18 @@ export class AccountWork {
     return row;
   }
   private paused() {return this.list("switch")[0]?.active===true}
+  private dailyChatUsage(method: "GET" | "POST") {
+    const now = Date.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    // A single row per account rolls forward at UTC midnight. Updates are atomic.
+    return this.storage.transactionSync(() => {
+      const previous = this.list("daily-chat-usage")[0];
+      const used = previous?.day === day ? Number(previous.used) : 0;
+      const next = method === "POST" ? used + 1 : used;
+      if (method === "POST") this.save("daily-chat-usage", {day, used: next}, "chat");
+      return Response.json(edgeChatUsage(next, now));
+    });
+  }
   private presence() {
     const row=this.list("presence")[0];
     if (!row || row.pending!==false || Number(row.until)<=Date.now()) return [];
@@ -242,6 +255,9 @@ export class AccountWork {
   async fetch(req:Request) {
     try {
       const path=new URL(req.url).pathname;
+      if (path === "/internal/daily-chat-usage" && (req.method === "GET" || req.method === "POST")) {
+        return this.dailyChatUsage(req.method);
+      }
       if(path==="/internal/research" && req.method==="POST") {
         const body=await req.json() as {topic:unknown};
         const topic=field(body.topic,3800);

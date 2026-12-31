@@ -20,6 +20,9 @@ const nativeWakeBridge = process.platform === "win32" ? {
 } : {};
 
 contextBridge.exposeInMainWorld("electron", {
+  ...(process.platform === "win32" ? {
+    system: { transcribeOffline: (bytes) => ipcRenderer.invoke("desktop:windows:transcribe", bytes) },
+  } : {}),
   voicePermissions: {
     get: () => ipcRenderer.invoke("desktop:voice-permissions:get"),
     selectMicrophone: (deviceId) => ipcRenderer.invoke("desktop:voice-permissions:microphone-device", deviceId),

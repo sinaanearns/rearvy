@@ -16,7 +16,7 @@ private val greeting = Regex("^(hi|hey|hello)(?: there)?[,!] +(?=\\p{L})", Regex
 private val formattedText = Regex("(?m)^\\s*(?:[-*+] |\\d+[.)] |[#>|])|`|\\*\\*|https?://")
 
 internal fun ChatMessageUi.mariaTextBubbles(): List<ChatMessageUi> {
-    if (role != "assistant" || isStreaming || tools.isNotEmpty() || gifDataUrl != null ||
+    if (role != "assistant" || isStreaming || voiceNote || localVideo != null || tools.isNotEmpty() || gifDataUrl != null ||
         giphyGifId != null || text.isBlank() || text.length > 240 || formattedText.containsMatchIn(text)) {
         return listOf(this)
     }

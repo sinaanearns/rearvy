@@ -1,3 +1,5 @@
+import { motionSkill } from "../motion/brief";
+
 export type ContentCreationIntent = {
   kind: "social" | "longform" | "script" | "ad" | "general";
   needsCurrentResearch: boolean;
@@ -89,8 +91,9 @@ export function buildContentCreationSystemAddition(
     "- If you make assumptions to keep momentum, label them briefly under 'Assumptions to review'.",
     formatGuidance,
     researchGuidance,
+    motionSkill,
     "5-STAGE AUTONOMOUS CREATIVE CONTENT & DAVINCI RESOLVE WORKFLOW PROTOCOL:",
-    "- When requested to make, create, or recreate promo video or marketing content for a product (e.g. perfume bottle, SaaS product, physical item):",
+    "- Only when the user specifically requests DaVinci Resolve or FCPXML (e.g. perfume bottle, SaaS product, physical item):",
     "  1. STAGE 1 (Product Intel & Web Search): First inspect local desktop workspace files, connected integrations, and saved context, then perform web searches (searchWeb, fetchWebPage) on the user's specific product to build complete domain context.",
     "  2. STAGE 2 (Competitor & Social Video Inspiration): Research top competitors in that business niche and analyze actual high-performing YouTube Shorts / Instagram Reels to extract winning visual hooks, pacing, and video structures.",
     "  3. STAGE 3 (Creator-Grade Scriptwriting): Write an inspired, non-robotic social script (0-3s hook, scene-by-scene timing, voiceover, on-screen text, visual directions, audio cues) modeled on real creator content rather than generic AI lists.",

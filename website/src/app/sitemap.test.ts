@@ -20,7 +20,7 @@ test("sitemap includes public marketing and policy routes", () => {
 
   for (const pathname of [
     "/",
-    "/ai",
+    "/labs",
     "/glims",
     "/myaicrm",
     "/download",
@@ -33,6 +33,7 @@ test("sitemap includes public marketing and policy routes", () => {
   ]) {
     assert.equal(urls.has(pathname), true, pathname);
   }
+  assert.equal(urls.has("/ai"), false, "The AI homepage is canonical at /");
   assert.equal(urls.has("/security"), false);
   assert.equal(urls.has("/glimpse"), false);
   // The guide and updates pages were removed; their old URLs redirect home.

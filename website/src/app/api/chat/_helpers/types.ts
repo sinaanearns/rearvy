@@ -1,6 +1,7 @@
 export type IncomingMessage = {
   id?: string;
   role?: unknown;
+  metadata?: unknown;
   content?: unknown;
   parts?: unknown;
 };

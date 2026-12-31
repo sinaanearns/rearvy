@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     const state = randomBytes(16).toString("hex");
     const redirectUri = getExcelOAuthAuthorizationRedirectUri(request);
     // Use least-privilege delegated scopes for per-user workbook reads.
-    const scopes = ["offline_access", "User.Read", "Files.Read"].join(" ");
+    const scopes = ["offline_access", "User.Read", request.nextUrl.searchParams.get("staffing") === "1" ? "Files.ReadWrite" : "Files.Read"].join(" ");
 
     const authUrl = new URL(`https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize`);
     authUrl.searchParams.set("client_id", clientId);

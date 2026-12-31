@@ -25,6 +25,13 @@ import {
 import { cn } from "@/lib/utils";
 import { changeClaudeConnection, readClaudeConnection, type ClaudeConnection } from "@/lib/integrations/claude-client";
 import { LocalAISetupDialog } from "./local-ai-setup-dialog";
+import { desktopProvider, type Provider } from "@/lib/chat/desktop-provider";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+const names = { chatgpt: "ChatGPT", claude: "Claude" };
+const providers = ["chatgpt", "claude"] as const;
 
 export type ReasoningEffort =
   | "light"
@@ -37,6 +44,7 @@ export type ReasoningEffort =
 export type ModelSpeed = "standard" | "fast";
 
 interface ModelSelectorMenuProps {
+  desktopProviders?: boolean;
   model: ChatModelTier;
   onModelChange: (model: ChatModelTier) => void;
   effort?: ReasoningEffort;
@@ -48,6 +56,7 @@ interface ModelSelectorMenuProps {
 }
 
 export function ModelSelectorMenu({
+  desktopProviders = false,
   model,
   onModelChange,
   className,
@@ -64,6 +73,42 @@ export function ModelSelectorMenu({
   const [claudeNotice, setClaudeNotice] = useState("");
   const [claudeBusy, setClaudeBusy] = useState(false);
   const usingClaude = model === CLAUDE_LINKED_MODEL_TIER;
+  const selected = desktopProvider(model);
+  const [setup, setSetup] = useState<Provider | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [links, setLinks] = useState<{ uid: string; chatgpt: boolean; claude: boolean } | null>(null);
+  const linked = user && links?.uid === user.uid ? links : null;
+  useEffect(() => {
+    const bridge = window.electron?.chatProvider;
+    if (!desktopProviders || !user || !bridge) return;
+    let active = true;
+    const uid = user.uid;
+    void Promise.all(providers.map(provider => bridge({ action: "status", provider, uid }).catch(() => false)))
+      .then(([chatgpt, claude]) => {
+        if (active) setLinks({ uid, chatgpt: chatgpt === true, claude: claude === true });
+      });
+    return () => { active = false; };
+  }, [user, desktopProviders]);
+
+  async function connect(key?: string) {
+    const bridge = window.electron?.chatProvider;
+    if (!setup || !linked || !bridge || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const action = linked[setup] ? "disconnect" : "login";
+      const connected = await bridge({ uid: linked.uid, provider: setup, action, key });
+      setLinks({ ...linked, [setup]: connected === true });
+      if (connected) onModelChange(`desktop:${setup}`);
+      else if (selected === setup) onModelChange(DEFAULT_CHAT_MODEL_TIER);
+      setSetup(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message.replace(/^.*?Error: /, "") : "Connection failed. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -115,10 +160,10 @@ export function ModelSelectorMenu({
   const currentModelOption = useMemo(
     () => ({
       ...resolveChatModelOption(model),
-      label: usingClaude ? "Claude" : "Rearvy",
+      label: selected ? names[selected] : usingClaude ? "Claude" : "Rearvy",
       description: "Rearvy automatically assigns the strongest healthy specialist",
     }),
-    [model, usingClaude]
+    [model, usingClaude, selected]
   );
 
   return (
@@ -141,7 +186,7 @@ export function ModelSelectorMenu({
 
         <DropdownMenuContent
           onCloseAutoFocus={(event) => {
-            if (localAISetupOpen) event.preventDefault();
+            if (localAISetupOpen || setup) event.preventDefault();
           }}
           align="end"
           side="top"
@@ -166,7 +211,7 @@ export function ModelSelectorMenu({
                     Available Models
                   </DropdownMenuLabel>
                   {availableModels.map((opt) => {
-                    const isSelected = !usingClaude && opt.id === DEFAULT_CHAT_MODEL_TIER;
+                    const isSelected = !selected && !usingClaude && opt.id === DEFAULT_CHAT_MODEL_TIER;
                     const isPrimary = opt.id === DEFAULT_CHAT_MODEL_TIER;
 
                     return (
@@ -199,6 +244,15 @@ export function ModelSelectorMenu({
                       </DropdownMenuItem>
                     );
                   })}
+                  {linked && providers.map(provider => linked[provider] && (
+                    <DropdownMenuItem key={provider} onSelect={() => onModelChange(`desktop:${provider}`)}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs">
+                      <span className="flex flex-col">{names[provider]}
+                        <span className="text-[10px] text-muted-foreground">{provider === "claude" ? "Sonnet · API billing" : "Via Codex"} · Text only</span>
+                      </span>
+                      {selected === provider && <Check className="h-3.5 w-3.5" />}
+                    </DropdownMenuItem>
+                  ))}
                   {user && claude.linked && (
                     <DropdownMenuItem
                       onSelect={() => onModelChange(CLAUDE_LINKED_MODEL_TIER)}
@@ -214,6 +268,13 @@ export function ModelSelectorMenu({
                 </DropdownMenuSubContent>
               </DropdownMenuPortal>
             </DropdownMenuSub>
+            {linked && providers.map(provider => (
+              <DropdownMenuItem key={provider} onSelect={() => { setError(""); setSetup(provider); }}
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium">
+                <span>{linked[provider] ? "Disconnect " : provider === "claude" ? "Connect " : "Log in with "}{names[provider]}</span>
+                <Link2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </DropdownMenuItem>
+            ))}
             {user && claude.available && claude.canManage && (
               <DropdownMenuItem
                 disabled={claudeBusy}
@@ -234,6 +295,40 @@ export function ModelSelectorMenu({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {setup && linked && (
+        <Dialog open onOpenChange={open => {
+          if (open) return;
+          if (busy) {
+            void window.electron?.chatProvider?.({ uid: linked.uid, provider: setup, action: "cancel" }).catch(() => {});
+          }
+          setSetup(null);
+        }}>
+          <DialogContent onCloseAutoFocus={() => modelTriggerRef.current?.focus()}>
+            <DialogHeader>
+              <DialogTitle>{linked[setup] ? "Disconnect " : "Connect "}{names[setup]}</DialogTitle>
+              <DialogDescription>
+                {linked[setup] ? "Remove this connection from Rearvy on this computer?"
+                  : (setup === "chatgpt" ? "Sign in through the installed Codex CLI in your browser. ChatGPT plan limits apply."
+                    : "Sign in to Claude Console and create an API key. API usage is billed separately. The key stays in memory until you disconnect or quit Rearvy.") +
+                    " Selecting this model sends up to 40 recent messages as text to " + (setup === "claude" ? "Anthropic." : "OpenAI.")}
+              </DialogDescription>
+            </DialogHeader>
+            <form className="space-y-3" onSubmit={event => {
+              event.preventDefault();
+              const key = new FormData(event.currentTarget).get("key");
+              event.currentTarget.reset();
+              void connect(typeof key === "string" ? key.trim() : undefined);
+            }}>
+              {!linked[setup] && setup === "claude" && <>
+                <Button type="button" variant="outline" onClick={() => void window.electron?.system?.openExternal("https://platform.claude.com/settings/keys")}>Sign in to Claude Console</Button>
+                <Input name="key" type="password" autoComplete="off" required aria-label="Claude API key" placeholder="Claude API key" />
+              </>}
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              <Button type="submit" disabled={busy}>{busy ? "Please wait…" : linked[setup] ? "Disconnect" : setup === "chatgpt" ? "Log in with ChatGPT" : "Connect Claude"}</Button>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
       {claudeNotice && <p role="status" className="text-xs text-muted-foreground">{claudeNotice}</p>}
       <LocalAISetupDialog
         open={localAISetupOpen}

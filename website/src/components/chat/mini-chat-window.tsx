@@ -16,7 +16,7 @@ import {
   type CachedChat,
 } from "@/lib/chat/chat-load-cache";
 import { getChatSessionKey, getOrCreateChatClientSession, type PersistentChatMessage } from "@/lib/chat/client-chat-sessions";
-import { dedupeMessagesForDisplay } from "@/lib/chat/message-dedupe";
+import { dedupeMessagesForDisplay, replyRequest } from "@/lib/chat/message-dedupe";
 import { closeMiniChat, useMiniChat, type MiniChatTarget } from "@/lib/chat/mini-chat-store";
 import { loadStoredChatPermissionMode } from "@/lib/chat/permissions";
 import { getIdToken } from "@/lib/firebase/auth";
@@ -138,8 +138,8 @@ function MiniConversation({
   return (
     <>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 text-sm">
-        {display.map((message) => (
-          <MessageBubble key={message.id} message={message} chatId={chatId} isLoading={busy && message.id === lastId} isLatestMessage={message.id === lastId} />
+        {display.map((message, index) => (
+          <MessageBubble key={message.id} message={message} requestText={replyRequest(display, index)} chatId={chatId} isLoading={busy && message.id === lastId} isLatestMessage={message.id === lastId} />
         ))}
         {status === "submitted" && <MessageBubble key="pending" message={{ id: "pending", role: "assistant", parts: [] }} isLoading chatId={chatId} />}
         {error && (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 function request(host: string, body: object, origin = "http://" + host) {
   return POST(new Request("http://" + host + "/api/desktop/google", {
@@ -29,4 +29,19 @@ test("Google sign-in needs both halves of the handoff and the token can be read 
 test("browser requests from other origins and non-loopback hosts are denied", async () => {
   assert.equal((await request(renderer,{action:"begin"},"https://untrusted.example")).status,403);
   assert.equal((await request("www.rearvy.com",{action:"begin"})).status,403);
+});
+
+test("integration returns are bound to the initiating desktop and isolated from account sign-in", async () => {
+  const {key,browser: challenge} = await (await request(renderer,{action:"begin",purpose:"integration"})).json();
+  const reply = {action:"complete",browser:challenge,token:"z".repeat(43),purpose:"integration"};
+  assert.equal((await request(browser,{...reply,purpose:"login",token:"x".repeat(300)})).status,404);
+  assert.equal((await request(browser,{...reply,browser:key})).status,404);
+  assert.equal((await request(browser,reply)).status,200);
+  assert.equal((await request(browser,reply)).status,404);
+  assert.equal((await (await request(renderer,{action:"poll",key})).json()).token,reply.token);
+  assert.equal((await request(renderer,{action:"poll",key})).status,404);
+  const page = await GET(new Request("http://"+browser,{headers:{host:browser}}));
+  assert.equal(page.headers.get("cache-control"),"no-store");
+  assert.doesNotMatch(await page.text(), /<input|confirmation code/i);
+  assert.equal((await GET(new Request("https://example.com",{headers:{host:"example.com"}}))).status,403);
 });

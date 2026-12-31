@@ -22,6 +22,51 @@ function fakeBridge(acted: unknown[]): WindowsComputerBridge {
   };
 }
 
+test("simple launches use one VM shortcut without capturing or uploading a screenshot", async () => {
+  for (const [instruction, key] of [
+    ["open settings", "win+i"],
+    [" Please open Windows Settings. ", "win+i"],
+    ["launch file explorer", "win+e"],
+    ["show task manager", "ctrl+shift+esc"],
+  ] as const) {
+    const acted: unknown[] = [];
+    const bridge = fakeBridge(acted);
+    bridge.screenshot = async () => assert.fail("unexpected screenshot");
+    const result = await runWindowsTask({
+      instruction, bridge, decide: async () => assert.fail("unexpected provider call"),
+    });
+    assert.equal(result.outcome, "done");
+    assert.equal(result.steps, 1);
+    assert.deepEqual(acted, [{ type: "press", key }]);
+  }
+});
+
+test("compound and app-specific requests reach the planner intact", async () => {
+  for (const instruction of ["open settings and change the display", "open browser settings", "do not open settings"]) {
+    const acted: unknown[] = [];
+    const result = await runWindowsTask({
+      instruction, bridge: fakeBridge(acted),
+      decide: async (input) => {
+        assert.equal(input.instruction, instruction);
+        return { status: "stuck", say: "Need vision." };
+      },
+    });
+    assert.equal(result.outcome, "stuck");
+    assert.deepEqual(acted, []);
+  }
+});
+
+test("shortcuts respect cancellation, step limits and rejected key presses", async () => {
+  const acted: unknown[] = [];
+  const bridge = fakeBridge(acted);
+  const input = { instruction: "open settings", bridge, decide: async () => assert.fail("unexpected planner call") };
+  assert.equal((await runWindowsTask({ ...input, signal: AbortSignal.abort() })).outcome, "stopped");
+  assert.equal((await runWindowsTask({ ...input, maxSteps: 0 })).outcome, "out_of_steps");
+  assert.deepEqual(acted, []);
+  bridge.act = async () => ({ ok: false });
+  assert.equal((await runWindowsTask(input)).outcome, "stuck");
+});
+
 test("it looks, acts and repeats until the AI says it is done", async () => {
   const acted: unknown[] = [];
   const steps: WindowsStep[] = [

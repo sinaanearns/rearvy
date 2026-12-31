@@ -3,11 +3,11 @@ import { test } from "node:test";
 
 import { getWebSecurityHeaders } from "./web-headers";
 
-test("Glims permits hosted reels and local video previews without changing other pages", () => {
+test("standard pages allow voice-note blobs and Glims also allows hosted videos", () => {
   const social = getWebSecurityHeaders({ isDevelopment: false, isSocialApp: true });
   const standard = getWebSecurityHeaders({ isDevelopment: false });
   assert.match(social["Content-Security-Policy"], /media-src 'self' blob: https:/);
-  assert.doesNotMatch(standard["Content-Security-Policy"], /media-src/);
+  assert.match(standard["Content-Security-Policy"], /media-src 'self' blob:$/);
   assert.doesNotMatch(social["Content-Security-Policy"], /unsafe-eval/);
 });
 

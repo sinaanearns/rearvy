@@ -47,7 +47,7 @@ export function detectMobileMarketCalendarIntent(text: string, previousUserText 
 }
 
 type ChatCardReply =
-  | { text: string }
+  | { text: string; tool?: undefined }
   | { text: string; tool: { name: string; input: Record<string, unknown>; output: Record<string, unknown> } };
 
 function localDateFormatter(timeZone: unknown) {

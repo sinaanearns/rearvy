@@ -14,6 +14,20 @@ const CHARS_PER_TOKEN = 3.2;
 /** Keep a margin so a borderline estimate still goes elsewhere. */
 const SAFETY_MARGIN = 0.9;
 
+/** Inline images are decoded by the provider, not tokenized as base64 text. */
+export function estimateMessageChars(messages: unknown[]) {
+  let frames = 0;
+  const serialized = JSON.stringify(messages, (_key, part) => {
+    if (part?.type === "image" || (part?.type === "file" && typeof part.mediaType === "string" && part.mediaType.startsWith("image/"))) {
+      frames++;
+      return null;
+    }
+    return part;
+  });
+  // Reserve roughly 1,500 tokens per frame for the desktop capture sizes.
+  return serialized.length + frames * 1500 * CHARS_PER_TOKEN;
+}
+
 export function estimateRequestTokens(parts: {
   systemChars: number;
   messageChars: number;

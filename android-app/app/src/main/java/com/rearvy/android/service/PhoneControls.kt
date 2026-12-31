@@ -32,6 +32,18 @@ internal class PhoneControls(private val context: Context) {
             val uid = userId() ?: return@withContext "Sign in to Rearvy before controlling this phone."
             try {
                 when (command) {
+                    is PhoneCommand.DeviceFact -> when (command.intent) {
+                        LocalIntent.TIME -> android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+                        LocalIntent.DATE -> java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL).format(java.util.Date())
+                        LocalIntent.BATTERY -> {
+                            val level = context.getSystemService(android.os.BatteryManager::class.java)
+                                .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                            if (level in 0..100) "Battery: $level%" else "Battery level unavailable."
+                        }
+                        LocalIntent.CHARGING -> if (context.getSystemService(android.os.BatteryManager::class.java).isCharging)
+                            "Your phone is charging." else "Your phone is not charging."
+                        LocalIntent.STORAGE -> android.text.format.Formatter.formatFileSize(context, context.filesDir.usableSpace) + " free"
+                    }
                     is PhoneCommand.ResearchNote ->
                         (context.applicationContext as RearvyApplication).container.mariaEngine.researchNote(command.topic)
                     is PhoneCommand.BackgroundTask ->

@@ -1,4 +1,5 @@
 import {marketReport, marketSymbol} from "./market-report.ts";
+import {flightResearch} from "./execution.ts";
 
 type Account = {fetch(request: Request): Promise<Response>};
 type Row = {id:string; name?:string; title?:string; role?:string; version?:number; status?:string; summary?:string; task?:string; label?:string};
@@ -12,8 +13,9 @@ const help = [
   "Automations — /automations, /automation Name | Instructions or /run automation Name",
   "Recent work — /runs",
   "Computer — /computer or /computer research topic",
+  "Staffing — /manpower for recruitment, placements, shifts, quotes and billing",
   "Market data — /trade RELIANCE.NS",
-  "Documents — /pdf topic, then choose Save PDF on the reply."
+  "Documents — /pdf topic, then preview or download the document in chat."
 ].join("\n");
 
 const collections = {
@@ -25,22 +27,34 @@ function endpoint(key:typeof collections[keyof typeof collections]) {
   return key === "automations" ? "/api/automations" : "/api/work/" + (key === "devices" ? "pairing" : key);
 }
 
-export function pdfPrompt(text:string) {
-  const request = /^(?:\/pdf\b|(?:please )?(?:make|generate|create|prepare|write)(?: me)? (?:a )?pdf\b)\s*(.*)$/is.exec(text.trim());
-  if (!request) return;
-  return "Write the complete document for the following request. Return only the document, beginning with its title. Use plain text with short headings and paragraphs. The client handles PDF export. Request: " +
-    (request[1] || "Format the previous answer as a document.");
+export {pdfPrompt} from "../../website/src/lib/chat/formal-document-prompt.ts";
+
+// Keep conversational price questions on the same evidence path as explicit comparisons.
+function venueLookup(input: string) {
+  const request = input.trim().replace(/^(?:(?:can|could|would) you )?(?:please )?/i, "");
+  if (!/^(?:compare|research|look up|find|verify|check|cite|what (?:is|are)|how much (?:does|do|is|are))\b/i.test(request)) return;
+  return flightResearch("Check " + request, 12000);
 }
 
 // Only the current user's explicit input can dispatch work. Never interpret model output as a command.
-export async function chatTools(input:string, getAccount:()=>Account):Promise<string|undefined> {
+export async function chatTools(input:string, getAccount:()=>Account, previousQuestion?:string):Promise<string|undefined> {
   const text = input.trim();
+  if (/^(?:which (?:of )?(?:those |these |the )?prices did you verify|did you verify (?:those |these |the )?prices)[?.!]*$/i.test(text)) {
+    // Only repeat a read-only operator lookup, never a previous command or delegation.
+    const evidence = previousQuestion && await venueLookup(previousQuestion);
+    return evidence ? "I can’t confirm the earlier figures. Here is a fresh source check:\n" + evidence.response
+      : "I can’t verify those earlier prices from the available sources.";
+  }
   const quote = marketSymbol(text);
   if (quote !== undefined) return marketReport(quote);
   const delegation = /^(?:@|\/employee\s+|(?:ask|tell|have) (?:my )?employee )([^:\n]{1,120}?)\s*(?::| to )\s*(.+)$/is.exec(text);
   if (!delegation && /^@[^:\n]{1,120}:$/.test(text)) return "Add a task after the employee name.";
   if (!delegation && !/^\/(?:tools|employees?|tasks?|missions?|runs?|automations?|computer|hire)(?:\s|$)/i.test(text) &&
-      !/^(?:show|list)(?: me)? (?:my )?employees[.?!]?$/i.test(text)) return;
+      !/^(?:show|list)(?: me)? (?:my )?employees[.?!]?$/i.test(text)) {
+    // Use the same public operator sources as background research. Keep partial
+    // results and unavailable-source warnings instead of guessing missing prices.
+    return (await venueLookup(text))?.response;
+  }
   const command = text.startsWith("/") ? text.split(/\s/,1)[0].slice(1).toLowerCase() : "employees";
   const arg = text.slice(command.length+1).trim();
   if (command === "tools") return help;

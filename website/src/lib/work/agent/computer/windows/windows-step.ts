@@ -4,12 +4,13 @@ import { generateText } from "ai";
 
 import { GROQ_VISION_MODEL } from "@/lib/ai/free-cloud";
 import { assertFreeCloudAllowance, recordFreeCloudUsage } from "@/lib/chat/free-cloud-gate";
-import { buildNoModelConfiguredMessage, buildProviderOptionsForRoute, resolveModelForChat, type ModelProviderId } from "@/lib/ai/model-router";
+import { buildProviderOptionsForRoute, resolveModelForChat, type ModelProviderId } from "@/lib/ai/model-router";
 import { parseWindowsStep, type WindowsStep } from "./windows-actions";
 
 const MAX_INSTRUCTION_CHARS = 1_000;
 const MAX_HISTORY_LINES = 12;
 const MAX_PROVIDER_ATTEMPTS = 4;
+const NO_VISION_MODEL = "This task needs a vision model, and none is available. You can still control the screen directly or ask to open Settings, File Explorer, or Task Manager.";
 // A 1280x720 JPEG is far below this; it only stops an abusive request.
 const MAX_SCREENSHOT_BASE64 = 2_500_000;
 
@@ -91,7 +92,7 @@ export async function decideWindowsStep(input: {
     }
     if (!routed.model) {
       if (lastError) break;
-      throw new WindowsStepError(buildNoModelConfiguredMessage());
+      throw new WindowsStepError(NO_VISION_MODEL);
     }
     try {
       const modelReply: Awaited<ReturnType<typeof generateText>> = await generateText({
@@ -146,7 +147,7 @@ export async function decideWindowsStep(input: {
   }
   if (!result || !parsedStep) {
     if (lastError instanceof Error && /not valid|did not answer/.test(lastError.message)) throw new WindowsStepError(lastError.message);
-    throw lastError ?? new WindowsStepError(buildNoModelConfiguredMessage());
+    throw lastError ?? new WindowsStepError(NO_VISION_MODEL);
   }
   return parsedStep;
 }

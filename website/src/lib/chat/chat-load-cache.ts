@@ -38,6 +38,13 @@ export class ChatNotAvailableError extends Error {
 }
 
 const MAX_CACHED_CHATS = 30;
+const MAX_AGE = 5 * 60_000;
+const MAX_CHARS = 4 * 1024 * 1024;
+const sizes = new Map<string, number>();
+function evict(id: string) {
+  sizes.delete(id);
+  cache.delete(id);
+}
 const cache = new Map<string, CachedChat>();
 const inflight = new Map<string, Promise<CachedChat>>();
 let cacheOwner: string | null = null;
@@ -77,28 +84,46 @@ function parseMessage(value: unknown): CachedChatMessage | null {
 export function bindChatCacheToUser(userId: string | null): void {
   if (cacheOwner === userId) return;
   cache.clear();
+  sizes.clear();
   inflight.clear();
   cacheOwner = userId;
 }
 
 /** What is already known about a chat, without any network. */
 export function peekChat(chatId: string): CachedChat | null {
-  return cache.get(chatId) ?? null;
+  const item = cache.get(chatId);
+  if (!item) return null;
+  if (Date.now() - item.fetchedAt >= MAX_AGE) {
+    evict(chatId);
+    return null;
+  }
+  cache.delete(chatId);
+  cache.set(chatId, item);
+  return item;
 }
 
 /** Forgets a chat, for example after it was deleted. */
 export function forgetChat(chatId: string): void {
-  cache.delete(chatId);
+  evict(chatId);
   inflight.delete(chatId);
 }
 
 function remember(chatId: string, entry: CachedChat): void {
-  cache.delete(chatId);
+  evict(chatId);
+  let size = JSON.stringify(entry.chat).length;
+  for (const message of entry.messages) {
+    if (message.parts.some(part => part.type === "file" && part.url?.startsWith("data:"))) return;
+    size += JSON.stringify(message).length;
+    if (size > MAX_CHARS / 2) return;
+  }
+  sizes.set(chatId, size);
   cache.set(chatId, entry);
-  while (cache.size > MAX_CACHED_CHATS) {
+  let total = Array.from(sizes.values()).reduce((sum, n) => sum + n, 0);
+  while (cache.size > MAX_CACHED_CHATS || total > MAX_CHARS) {
     const oldest = cache.keys().next().value;
     if (oldest === undefined) break;
-    cache.delete(oldest);
+    total -= sizes.get(oldest) ?? 0;
+    evict(oldest);
   }
 }
 
@@ -108,13 +133,18 @@ export function fetchChat(chatId: string): Promise<CachedChat> {
   if (existing) return existing;
 
   const owner = cacheOwner;
-  const request = (async () => {
+  const current = () => owner === cacheOwner && inflight.get(chatId) === request;
+  const request: Promise<CachedChat> = (async () => {
     const token = await getIdToken();
+    if (!current()) throw new ChatNotAvailableError();
     if (!token) throw new Error("Missing auth token");
     const response = await fetch(chatApi(`/api/dashboard/chats/${encodeURIComponent(chatId)}`), {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (response.status === 404 || response.status === 403) throw new ChatNotAvailableError();
+    if (response.status === 404 || response.status === 403) {
+      if (current()) evict(chatId);
+      throw new ChatNotAvailableError();
+    }
     if (!response.ok) throw new Error("Failed to fetch chat");
     const payload = (await response.json().catch(() => null)) as unknown;
     const chat = isRecord(payload) ? parseChat(payload.chat) : null;
@@ -125,10 +155,11 @@ export function fetchChat(chatId: string): Promise<CachedChat> {
         : [];
     const entry: CachedChat = { chat, messages, fetchedAt: Date.now() };
     // A different person may have signed in while this was loading.
-    if (owner === cacheOwner) remember(chatId, entry);
+    if (!current()) throw new ChatNotAvailableError();
+    remember(chatId, entry);
     return entry;
   })().finally(() => {
-    inflight.delete(chatId);
+    if (current()) inflight.delete(chatId);
   });
 
   inflight.set(chatId, request);

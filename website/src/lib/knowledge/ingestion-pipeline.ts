@@ -1,7 +1,7 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/schema";
 import { splitTextIntoChunks } from "./chunker";
-import { getEmbedding } from "./embedder";
+import { embeddingModel, getEmbedding } from "./embedder";
 import type { KnowledgeDocument, KnowledgeChunk } from "./types";
 import { createServerLogger } from "@/lib/server-logger";
 import type { DocumentReference, Firestore } from "firebase-admin/firestore";
@@ -100,6 +100,7 @@ export async function ingestDocument(options: IngestDocumentOptions): Promise<st
       ...scope,
       projectId,
       text: chunkText,
+      embeddingModel: embeddingModel(),
       embedding,
       chunkIndex: i,
     };

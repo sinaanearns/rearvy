@@ -15,13 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 
-internal val chatToolShortcuts = listOf(
-    "Computer research" to "/computer research ",
-    "Make PDF" to "/pdf ",
-    "Trading" to "/trade ",
-    "All tools" to "/tools "
-)
-
 @Composable
 internal fun rememberChatPdfExporter(): (String) -> Unit {
     val context = LocalContext.current

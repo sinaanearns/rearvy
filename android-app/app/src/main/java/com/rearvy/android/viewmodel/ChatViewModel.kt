@@ -1,7 +1,6 @@
 package com.rearvy.android.viewmodel
 
 import android.content.Context
-import android.content.res.Resources
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -10,6 +9,10 @@ import com.rearvy.android.AppContainer
 import com.rearvy.android.R
 import com.rearvy.android.data.config.RearvyConfigStore
 import com.rearvy.android.data.model.ChatMessageUi
+import com.rearvy.android.data.model.requestsMotion
+import com.rearvy.android.util.motionDuration
+import com.rearvy.android.util.decodeMotionCards
+import com.rearvy.android.util.renderMotion
 import com.rearvy.android.data.model.decodeChatToolContent
 import com.rearvy.android.data.model.ChatReplyQuote
 import com.rearvy.android.data.model.ChatSummary
@@ -23,11 +26,17 @@ import com.rearvy.android.data.model.giphyIdPattern
 import com.rearvy.android.data.network.ChatStreamEvent
 import com.rearvy.android.service.AudioRecorderHelper
 import com.rearvy.android.service.PhoneControls
+import com.rearvy.android.service.LocalSpeech
 import com.rearvy.android.service.ScreenTaskService
 import com.rearvy.android.service.PhoneCommand
 import com.rearvy.android.util.chatGifPreview
 import com.rearvy.android.service.parsePhoneCommand
 import com.rearvy.android.util.ImageUtils
+import com.rearvy.android.util.ChatFile
+import com.rearvy.android.util.isStaffing
+import com.rearvy.android.util.runStaffing
+import com.rearvy.android.util.staffingResult
+import com.rearvy.android.util.readChatFile
 import com.rearvy.android.util.readChatGif
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +51,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -64,10 +75,11 @@ data class ChatUiState(
     val messages: List<ChatMessageUi> = emptyList(),
     val inputText: String = "",
     val dictation: ChatDictationState = ChatDictationState.IDLE,
+    val attachedFile: ChatFile? = null,
     val attachedImageUri: Uri? = null,
     val attachedGif: String? = null,
     val attachedGiphyGif: GiphyGifDraft? = null,
-    val isLoadingGif: Boolean = false,
+    val isLoadingAttachment: Boolean = false,
     val isLoadingSidebar: Boolean = false,
     val chatHistoryUnavailable: Boolean = false,
     val projectsUnavailable: Boolean = false,
@@ -88,7 +100,21 @@ data class ChatUiState(
     val newChatSequence: Long = 0
 ) {
     val canPickGif: Boolean
-        get() = !isStreaming && !isLoadingChat && !isLoadingGif && dictation == ChatDictationState.IDLE
+        get() = !isStreaming && !isLoadingChat && !isLoadingAttachment && dictation == ChatDictationState.IDLE
+}
+
+// A failed request already has an error banner. Never feed a synthetic error
+// back into model history or offer it as a document for export.
+internal fun ChatMessageUi.afterStreamFailure(): ChatMessageUi? =
+    if (text.isBlank() && tools.isEmpty()) null
+    else copy(isStreaming = false, paceMariaReply = false)
+
+internal fun List<ChatSummary>.afterSavedReply(chatId: String, updated: String): List<ChatSummary> {
+    val chat = firstOrNull { it.id == chatId } ?: return this
+    val rest = filterNot { it.id == chatId }.toMutableList()
+    val index = if (chat.is_pinned) 0 else rest.indexOfFirst { !it.is_pinned }.let { if (it < 0) rest.size else it }
+    rest.add(index, chat.copy(updated_at = updated))
+    return rest
 }
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
@@ -97,12 +123,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private var pendingCall: PendingCall? = null
     private val repository = container.repository
+    private val recentChats = RecentChatCache()
     private val configStore = container.configStore
     private var streamJob: Job? = null
     private var knowledgeJob: Job? = null
     private var sidebarJob: Job? = null
     private var chatLoadJob: Job? = null
-    private var gifDraftJob: Job? = null
+    private var attachmentDraftJob: Job? = null
     private val dictationRecorder = AudioRecorderHelper()
     private var stopDictationSignal: CompletableDeferred<Unit>? = null
     private var dictationJob: Job? = null
@@ -125,13 +152,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }.distinctUntilChanged().collect { scope ->
                 if (scope != conversationScope) {
                     conversationScope = scope
+                    recentChats.clear()
                     pendingCall = null
                     checkedHistoryScope = null
                     streamJob?.cancel()
                     sidebarJob?.cancel()
                     knowledgeJob?.cancel()
                     chatLoadJob?.cancel()
-                    gifDraftJob?.cancel()
+                    attachmentDraftJob?.cancel()
                     cancelDictation()
                     _uiState.update {
                         ChatUiState(
@@ -225,8 +253,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         stopStreaming()
         knowledgeJob?.cancel()
         chatLoadJob?.cancel()
-        gifDraftJob?.cancel()
-        val scope = currentSidebarScope()
+        attachmentDraftJob?.cancel()
+        val scope = currentSidebarScope()?.takeIf { it == conversationScope } ?: return
+        val cached = recentChats.get(scope, chatId)
         chatLoadJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -234,20 +263,26 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     completedKnowledgeQuery = null,
                     isSearchingKnowledge = false,
                     activeChatId = chatId,
+                    messages = cached?.messages.orEmpty(),
+                    activeChatTitle = cached?.summary?.title ?: "Chat",
+                    activeProjectId = cached?.summary?.project_id,
                     showMariaWelcome = false,
                     mariaWelcome = null,
                     isMariaWelcomeRevealed = false,
                     replyQuote = null,
                     isLoadingChat = true,
+                    attachedFile = null,
+                    attachedImageUri = null,
                     attachedGif = null,
                     attachedGiphyGif = null,
-                    isLoadingGif = false,
+                    isLoadingAttachment = false,
                     errorMessage = null
                 )
             }
             repository.getChatMessages(chatId)
                 .onSuccess { (chat, msgs) ->
                     if (currentSidebarScope() != scope || _uiState.value.activeChatId != chatId) return@onSuccess
+                    recentChats.put(scope, chatId, chat, msgs)
                     _uiState.update {
                         it.copy(
                             activeChatId = chatId,
@@ -260,8 +295,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 .onFailure { err ->
                     if (err is CancellationException || currentSidebarScope() != scope || _uiState.value.activeChatId != chatId) return@onFailure
+                    val denied = (err as? com.rearvy.android.data.network.RearvyApiException)?.statusCode in setOf(401, 403, 404)
+                    if (denied) recentChats.invalidate(chatId)
                     _uiState.update {
                         it.copy(
+                            messages = if (denied) emptyList() else it.messages,
                             isLoadingChat = false,
                             errorMessage = err.message ?: "Failed to load conversation."
                         )
@@ -275,7 +313,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         stopStreaming()
         knowledgeJob?.cancel()
         chatLoadJob?.cancel()
-        gifDraftJob?.cancel()
+        attachmentDraftJob?.cancel()
         _uiState.update {
             it.copy(
                 activeChatId = null,
@@ -295,9 +333,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 newChatSequence = it.newChatSequence + 1,
                 replyQuote = null,
                 isLoadingChat = false,
+                attachedFile = null,
+                attachedImageUri = null,
                 attachedGif = null,
                 attachedGiphyGif = null,
-                isLoadingGif = false,
+                isLoadingAttachment = false,
                 errorMessage = null
             )
         }
@@ -345,12 +385,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _uiState.update { it.copy(inputText = text) }
     }
 
-    suspend fun chatEmployees() = repository.getCoworkers().getOrThrow().coworkers
 
-    fun startDictation(resources: Resources) {
+    fun startDictation(context: Context) {
+        val resources = context.resources
         val scope = currentSidebarScope()?.takeIf { it == conversationScope } ?: return
         if (stopDictationSignal != null || _uiState.value.isLoadingChat) return
-        if (!dictationRecorder.start(viewModelScope, maxDurationMs = MAX_CHAT_DICTATION_MS)) {
+        val local = LocalSpeech.enabled(context) || container.mariaEngine.uiState.value.isOffline
+        if (!local && !dictationRecorder.start(viewModelScope, maxDurationMs = MAX_CHAT_DICTATION_MS)) {
             _uiState.update { it.copy(errorMessage = resources.getString(R.string.dictation_mic_error)) }
             return
         }
@@ -360,13 +401,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _uiState.update { it.copy(dictation = ChatDictationState.RECORDING, errorMessage = null) }
         dictationJob = viewModelScope.launch {
             try {
-                withTimeoutOrNull(MAX_CHAT_DICTATION_MS) { stopSignal.await() }
-                _uiState.update { it.copy(dictation = ChatDictationState.TRANSCRIBING) }
-                val wav = dictationRecorder.stopAndGetWav()
-                ensureActive()
-                if (currentSidebarScope() != scope) return@launch
-
-                val transcript = wav?.let { repository.transcribeAudio(it).getOrThrow().text.trim() }
+                val transcript = if (local) LocalSpeech.listen(context, stopSignal) else {
+                    withTimeoutOrNull(MAX_CHAT_DICTATION_MS) { stopSignal.await() }
+                    _uiState.update { it.copy(dictation = ChatDictationState.TRANSCRIBING) }
+                    val wav = dictationRecorder.stopAndGetWav()
+                    ensureActive()
+                    if (currentSidebarScope() != scope) return@launch
+                    wav?.let { repository.transcribeAudio(it).getOrThrow().text.trim() }
+                }
                 ensureActive()
                 if (currentSidebarScope() != scope) return@launch
                 _uiState.update { state ->
@@ -378,9 +420,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (currentSidebarScope() == scope) {
-                    _uiState.update { it.copy(errorMessage = resources.getString(R.string.dictation_network_error)) }
+                    _uiState.update { it.copy(errorMessage = if (local) failure.message ?: "Offline speech unavailable."
+                        else resources.getString(R.string.dictation_network_error)) }
                 }
             } finally {
                 if (stopDictationSignal === stopSignal) {
@@ -410,36 +453,60 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setAttachedImage(uri: Uri?) {
-        gifDraftJob?.cancel()
-        _uiState.update { it.copy(attachedImageUri = uri, attachedGif = null, attachedGiphyGif = null, isLoadingGif = false) }
+        attachmentDraftJob?.cancel()
+        _uiState.update { it.copy(attachedImageUri = uri, attachedFile = null, attachedGif = null, attachedGiphyGif = null, isLoadingAttachment = false) }
     }
 
     fun sendPickedGiphyGif(context: Context, id: String, title: String, onTurnFinished: () -> Unit) {
         if (!giphyIdPattern.matches(id) || !_uiState.value.canPickGif) return
         if (currentSidebarScope()?.takeIf { it == conversationScope } == null) return
         _uiState.update {
-            it.copy(attachedGiphyGif = GiphyGifDraft(id, title), attachedGif = null, attachedImageUri = null)
+            it.copy(attachedGiphyGif = GiphyGifDraft(id, title), attachedGif = null, attachedFile = null, attachedImageUri = null)
         }
         sendMessage(context, onTurnFinished = onTurnFinished)
     }
 
-    fun attachGif(context: Context, uri: Uri) {
+    fun attachFiles(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val office = uris.size == 1 && context.contentResolver.getType(uris.first())?.contains("openxmlformats") == true
+        if (uris.size == 1 && !office && !isStaffing(_uiState.value.inputText)) {
+            attachFile(context, uris.first())
+            return
+        }
+        loadAttachment("staffing files") {
+            require(uris.size <= 400) { "Choose at most 400 staffing files." }
+            val draft = ChatFile("${uris.size} staffing files", "", uris)
+            return@loadAttachment { state: ChatUiState -> state.copy(attachedFile = draft) }
+        }
+    }
+
+    fun attachFile(context: Context, uri: Uri) = loadAttachment("file") {
+        val file = readChatFile(context.applicationContext, uri).copy(sources = listOf(uri))
+        return@loadAttachment { state: ChatUiState -> state.copy(attachedFile = file) }
+    }
+
+    fun attachGif(context: Context, uri: Uri) = loadAttachment("GIF") {
+        val gif = readChatGif(context.applicationContext, uri)
+        return@loadAttachment { state: ChatUiState -> state.copy(attachedGif = gif) }
+    }
+
+    private fun loadAttachment(kind: String, load: suspend () -> (ChatUiState) -> ChatUiState) {
         val scope = currentSidebarScope() ?: return
-        gifDraftJob?.cancel()
-        _uiState.update { it.copy(isLoadingGif = true, errorMessage = null) }
-        gifDraftJob = viewModelScope.launch {
+        attachmentDraftJob?.cancel()
+        _uiState.update { it.copy(isLoadingAttachment = true, errorMessage = null) }
+        attachmentDraftJob = viewModelScope.launch {
             try {
-                val gif = readChatGif(context.applicationContext, uri)
+                val applyDraft = load()
                 ensureActive()
                 if (currentSidebarScope() == scope) {
-                    _uiState.update { it.copy(attachedGif = gif, attachedGiphyGif = null, attachedImageUri = null, isLoadingGif = false) }
+                    _uiState.update { applyDraft(it.copy(attachedGif = null, attachedGiphyGif = null, attachedFile = null, attachedImageUri = null, isLoadingAttachment = false)) }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (currentSidebarScope() == scope) {
-                    val message = (error as? IllegalArgumentException)?.message ?: "Couldn’t open this GIF."
-                    _uiState.update { it.copy(isLoadingGif = false, errorMessage = message) }
+                    val message = (error as? IllegalArgumentException)?.message ?: "Couldn’t open this $kind."
+                    _uiState.update { it.copy(isLoadingAttachment = false, errorMessage = message) }
                 }
             }
         }
@@ -500,16 +567,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         val state = _uiState.value
         if (state.isStreaming || state.isLoadingChat || state.dictation != ChatDictationState.IDLE ||
-            (overrideText == null && state.isLoadingGif)
+            (overrideText == null && state.isLoadingAttachment)
         ) return
 
         val promptText = (overrideText ?: state.inputText).trim()
+        val fileDraft = if (overrideText == null) state.attachedFile else null
         val imageUri = if (overrideText == null) state.attachedImageUri else null
         val gif = if (overrideText == null) state.attachedGif else null
         val giphyGif = if (overrideText == null) state.attachedGiphyGif else null
         val giphyGifId = giphyGif?.id
         val replyQuote = if (overrideText == null) state.replyQuote else null
-        if (promptText.isEmpty() && imageUri == null && gif == null && giphyGifId == null) return
+        if (promptText.isEmpty() && fileDraft == null && imageUri == null && gif == null && giphyGifId == null) return
         if (state.selectedModel == RearvyModelsCatalog.LINKED_CLAUDE &&
             (imageUri != null || gif != null || giphyGifId != null)
         ) {
@@ -521,16 +589,30 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val familiarity = if (progress <= 0) MariaFamiliarity.NEW else MariaFamiliarity.fromProgress(progress)
         if (state.isMariaWelcomeRevealed) state.mariaWelcome?.let { finishMariaWelcome(it.id) }
 
-        val effectiveText = if (promptText.isEmpty() && imageUri != null) {
+        val effectiveText = if (promptText.isEmpty() && fileDraft != null) {
+            "Summarize the attached file."
+        } else if (promptText.isEmpty() && imageUri != null) {
             "Analyze this attached image."
         } else {
             promptText
         }
 
+        val request = replyQuote?.withReply(effectiveText) ?: effectiveText
+        val previousResult = state.messages.lastOrNull()?.let { staffingResult(it.text) }
+        val staffing = gif == null && giphyGif == null && isStaffing(effectiveText, previousResult)
+        if (!staffing && fileDraft?.text == "") {
+            _uiState.update { it.copy(errorMessage = "Use /manpower with a staffing file or batch.") }
+            return
+        }
+        var outgoing = if (staffing) "Private workspace request" else fileDraft?.withPrompt(request) ?: request
+        if (fileDraft != null && outgoing.length > 12_000) {
+            _uiState.update { it.copy(errorMessage = "Shorten the file or message to fit the chat limit.") }
+            return
+        }
         val userMsg = ChatMessageUi(
             id = "user-${UUID.randomUUID()}",
             role = "user",
-            text = effectiveText,
+            text = if (staffing) "Private workspace request" else if (fileDraft == null) effectiveText else "$effectiveText\n\n📎 ${fileDraft.name}",
             gifDataUrl = gif,
             giphyGifId = giphyGifId,
             createdAt = Instant.now(),
@@ -545,19 +627,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             paceMariaReply = true
         )
 
-        val historyPairs = state.messages
+        val historyMessages = state.messages
             .filter { (it.text.isNotBlank() || it.replyQuote != null || it.giphyGifId != null || it.gifDataUrl != null) &&
                 (it.role == "user" || it.role == "assistant") }
             .takeLast(14)
-            .map {
-                val text = it.text.ifEmpty { if (it.giphyGifId != null || it.gifDataUrl != null) "Sent a GIF." else "" }
-                it.role to (it.replyQuote?.withReply(text) ?: text)
-            }
+        val historyPairs = historyMessages.map {
+            val text = it.text.ifEmpty { if (it.giphyGifId != null || it.gifDataUrl != null) "Sent a GIF." else "" }
+            it.role to (it.replyQuote?.withReply(text) ?: text)
+        }
+        val historyReactions = historyMessages.map { it.userReaction }
 
         _uiState.update {
             it.copy(
                 messages = it.messages + userMsg + placeholderAssistant,
                 inputText = if (overrideText == null) "" else it.inputText,
+                attachedFile = if (overrideText == null) null else it.attachedFile,
                 attachedImageUri = if (overrideText == null) null else it.attachedImageUri,
                 attachedGif = if (overrideText == null) null else it.attachedGif,
                 attachedGiphyGif = if (overrideText == null) null else it.attachedGiphyGif,
@@ -568,7 +652,91 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         streamJob = viewModelScope.launch {
-            val phoneCommand = if (imageUri == null && gif == null && giphyGifId == null) {
+            if (staffing) {
+                try {
+                    outgoing = runStaffing(context.applicationContext, container.apiClient, effectiveText, previousResult,
+                        fileDraft?.sources ?: listOfNotNull(imageUri)) { label ->
+                        _uiState.update { current -> current.copy(messages = current.messages.map {
+                            if (it.id == assistantMsgId) it.copy(text = label) else it
+                        }) }
+                    }
+                    if (currentSidebarScope() != scope) return@launch
+                    _uiState.update { current -> current.copy(messages = current.messages.map {
+                        if (it.id == assistantMsgId) it.copy(text = "", paceMariaReply = false) else it
+                    }) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (currentSidebarScope() == scope) _uiState.update { current ->
+                        current.copy(isStreaming = false, errorMessage = e.message ?: "Staffing unavailable.",
+                            inputText = promptText, attachedFile = fileDraft, attachedImageUri = imageUri,
+                            messages = current.messages.filterNot { it.id == assistantMsgId || it.id == userMsg.id })
+                    }
+                    onTurnFinished?.invoke()
+                    return@launch
+                }
+            }
+            if (!staffing && overrideText == null && fileDraft == null && requestsMotion(effectiveText)) {
+                val seconds = motionDuration(effectiveText)
+                fun finishMotion(text: String, file: java.io.File? = null) {
+                    if (currentSidebarScope() != scope) return
+                    _uiState.update { current ->
+                        current.copy(isStreaming = false, messages = current.messages.map { message ->
+                            if (message.id != assistantMsgId) message else message.copy(
+                                text = text, isStreaming = false, paceMariaReply = false, localVideo = file
+                            )
+                        })
+                    }
+                    onTurnFinished?.invoke()
+                }
+                when {
+                    imageUri != null || gif != null || giphyGifId != null ->
+                        finishMotion("Android can render a silent motion graphic from text. Use the web motion editor to include footage or images.")
+                    seconds !in 3..60 ->
+                        finishMotion("Choose a length from 3 to 60 seconds for a silent animated MP4 on Android.")
+                    else -> try {
+                        val cards = withTimeout(45_000) {
+                            val raw = StringBuilder()
+                            repository.streamChat(
+                                chatId = null, projectId = null, history = historyPairs.takeLast(4),
+                                userMessage = """
+                                    Design a silent kinetic typography clip for the following brief.
+                                    Return ONLY a JSON array of ${(seconds / 3).coerceIn(3, 6)} objects.
+                                    Each object has exactly three strings: title (1-32 characters), detail (1-60 characters)
+                                    and graphic (one of orbit, chart, check, play). Vary graphics. Use short, specific
+                                    on-screen copy in the requested language. No stage directions, invented claims,
+                                    markdown or dialogue. Brief: ${replyQuote?.withReply(effectiveText) ?: effectiveText}
+                                """.trimIndent(),
+                                aiModel = state.selectedModel, permissionMode = RearvyConfigStore.DEFAULT_PERMISSION_MODE,
+                                thinkingMode = false, surface = "maria-motion"
+                            ).collect { event ->
+                                when (event) {
+                                    is ChatStreamEvent.TextDelta -> {
+                                        raw.append(event.delta)
+                                        require(raw.length <= 4096)
+                                    }
+                                    is ChatStreamEvent.Error -> error("Motion planning failed")
+                                    else -> Unit
+                                }
+                            }
+                            decodeMotionCards(raw.toString())
+                        }
+                        val wide = Regex("16:9|landscape|horizontal", RegexOption.IGNORE_CASE).containsMatchIn(effectiveText)
+                        val file = renderMotion(context.applicationContext.cacheDir, cards, seconds, wide)
+                        finishMotion("Silent motion graphic · ${seconds}s · Save the MP4 to keep it.", file)
+                    } catch (_: TimeoutCancellationException) {
+                        ensureActive()
+                        finishMotion("The video timed out. Try a shorter clip.")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        android.util.Log.w("RearvyMotion", "Video failed: ${failure.javaClass.simpleName}")
+                        finishMotion("I couldn’t render an MP4. Try again with a short description and a title.")
+                    }
+                }
+                return@launch
+            }
+            val phoneCommand = if (!staffing && fileDraft == null && imageUri == null && gif == null && giphyGifId == null) {
                 parsePhoneCommand(effectiveText)
             } else null
             if (phoneCommand is PhoneCommand.Call) {
@@ -602,7 +770,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }
             val phoneResult = if (phoneCommand != null) {
                 PhoneControls(context.applicationContext).handle(effectiveText) ?: "Phone command was not recognized."
-            } else if (imageUri == null && gif == null && giphyGifId == null && overrideText == null) {
+            } else if (!staffing && fileDraft == null && imageUri == null && gif == null && giphyGifId == null && overrideText == null) {
                 container.authManager.currentUser.value?.uid?.let { uid ->
                     ScreenTaskService.handleGoal(uid, effectiveText) { isActive && currentSidebarScope() == scope }
                 }
@@ -615,7 +783,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 return@launch
             }
             val hostedGif = gif != null && configStore.baseUrl.value == RearvyConfigStore.PROD_URL
-            val imageDataUrl = if (hostedGif && gif != null) chatGifPreview(gif) else gif ?: imageUri?.let {
+            val imageDataUrl = if (staffing) null else if (hostedGif) chatGifPreview(gif) else gif ?: imageUri?.let {
                 ImageUtils.encodeUriToJpegDataUrl(context, it)?.dataUrl
             }
 
@@ -624,7 +792,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 chatId = state.activeChatId,
                 projectId = state.activeProjectId,
                 history = historyPairs,
-                userMessage = (replyQuote?.withReply(effectiveText) ?: effectiveText).ifEmpty {
+                userMessage = outgoing.ifEmpty {
                     if (giphyGifId != null || hostedGif) "Sent a GIF." else ""
                 },
                 aiModel = state.selectedModel,
@@ -636,19 +804,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 giphyGifId = giphyGifId,
                 giphyGifOnly = effectiveText.isEmpty() && replyQuote == null,
                 giphyGifTitle = giphyGif?.title,
-                mariaFamiliarity = familiarity.wireValue
+                mariaFamiliarity = familiarity.wireValue,
+                historyReactions = historyReactions
             ).collect { event ->
                 when (event) {
                     is ChatStreamEvent.Started -> {
                         receivedStart = true
                         val resolvedChatId = event.chatId
+                        val edgeUserSavedId = if (resolvedChatId?.startsWith("edge_") == true && !event.messageId.isNullOrBlank()) {
+                            "${event.messageId}-user"
+                        } else null
                         _uiState.update { current ->
                             current.copy(
                                 activeChatId = resolvedChatId ?: current.activeChatId,
                                 messages = current.messages.map { message ->
-                                    if (message.id == assistantMsgId && !event.messageId.isNullOrBlank()) {
-                                        message.copy(savedId = event.messageId)
-                                    } else message
+                                    when {
+                                        message.id == assistantMsgId && !event.messageId.isNullOrBlank() ->
+                                            message.copy(savedId = event.messageId)
+                                        message.id == userMsg.id && edgeUserSavedId != null ->
+                                            message.copy(savedId = edgeUserSavedId)
+                                        else -> message
+                                    }
                                 }
                             )
                         }
@@ -659,6 +835,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 messages = cur.messages.map { m ->
                                     if (m.id == assistantMsgId) {
                                         m.copy(text = m.text + event.delta)
+                                    } else m
+                                }
+                            )
+                        }
+                    }
+                    is ChatStreamEvent.UserReaction -> {
+                        val targetId = event.userMessageId?.takeIf { it.isNotBlank() } ?: userMsg.id
+                        _uiState.update { cur ->
+                            cur.copy(
+                                messages = cur.messages.map { m ->
+                                    if (m.id == targetId || m.savedId == targetId) {
+                                        m.copy(assistantReaction = event.reaction)
                                     } else m
                                 }
                             )
@@ -717,28 +905,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         }
                     }
                     is ChatStreamEvent.Error -> {
-                        val restoreGifDraft = (gif != null || giphyGifId != null) && !receivedStart
+                        val restoreDraft = (fileDraft != null || gif != null || giphyGifId != null) && !receivedStart
                         _uiState.update { cur ->
-                            val canRestoreAttachment = restoreGifDraft &&
+                            val canRestoreAttachment = restoreDraft &&
                                 cur.attachedGif == null && cur.attachedGiphyGif == null &&
-                                cur.attachedImageUri == null && !cur.isLoadingGif
+                                cur.attachedFile == null && cur.attachedImageUri == null && !cur.isLoadingAttachment
                             cur.copy(
                                 isStreaming = false,
                                 errorMessage = event.message,
+                                attachedFile = if (canRestoreAttachment) fileDraft else cur.attachedFile,
                                 attachedGif = if (canRestoreAttachment) gif else cur.attachedGif,
                                 attachedGiphyGif = if (canRestoreAttachment) giphyGif else cur.attachedGiphyGif,
                                 inputText = if (canRestoreAttachment && cur.inputText.isEmpty()) promptText else cur.inputText,
                                 replyQuote = cur.replyQuote ?: replyQuote.takeIf { canRestoreAttachment },
                                 messages = if (canRestoreAttachment) {
                                     cur.messages.filterNot { it.id == userMsg.id || it.id == assistantMsgId }
-                                } else cur.messages.map { m ->
-                                    if (m.id == assistantMsgId) {
-                                        m.copy(
-                                            text = m.text.ifBlank { "Error: ${event.message}" },
-                                            isStreaming = false,
-                                            paceMariaReply = false
-                                        )
-                                    } else m
+                                } else cur.messages.mapNotNull { m ->
+                                    if (m.id == assistantMsgId) m.afterStreamFailure() else m
                                 }
                             )
                         }
@@ -752,20 +935,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             configStore.advanceMariaProgress(scope, completedTurn = true)
                         }
                         val resolvedChatId = event.chatId ?: _uiState.value.activeChatId
+                        resolvedChatId?.let(recentChats::invalidate)
+                        // Avoid querying the entire workspace after every follow-up.
+                        val knownChat = resolvedChatId != null && current.sidebarScope == scope &&
+                            current.chats.any { it.id == resolvedChatId }
+                        val updated = java.time.Instant.now().toString()
                         _uiState.update { cur ->
                             cur.copy(
                                 activeChatId = resolvedChatId,
+                                chats = if (knownChat && cur.sidebarScope == scope)
+                                    cur.chats.afterSavedReply(resolvedChatId, updated) else cur.chats,
                                 isStreaming = false,
                                 messages = cur.messages.mapNotNull { m ->
                                     when {
                                         m.id != assistantMsgId -> m
                                         m.text.isBlank() && m.tools.isEmpty() -> null
-                                        else -> m.copy(isStreaming = false)
+                                        else -> m.copy(isStreaming = false, voiceNote = event.voiceNote)
                                     }
                                 }
                             )
                         }
-                        loadSidebarData()
+                        if (!knownChat || current.chatHistoryUnavailable) loadSidebarData()
                         onTurnFinished?.invoke()
                     }
                 }
@@ -783,6 +973,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     suspend fun getMarketCandles(symbol: String, resolution: String) =
         repository.getMarketCandles(symbol, resolution)
+
+    suspend fun loadVoiceNote(chatId: String, messageId: String) = repository.loadVoiceNote(chatId, messageId)
+
+    fun reactToMessage(messageId: String, reaction: String?) {
+        _uiState.value.activeChatId?.let(recentChats::invalidate)
+        _uiState.update { cur ->
+            cur.copy(
+                messages = cur.messages.map { m ->
+                    if (m.id == messageId || m.savedId == messageId) {
+                        m.copy(userReaction = reaction)
+                    } else m
+                }
+            )
+        }
+        val chatId = _uiState.value.activeChatId ?: return
+        viewModelScope.launch {
+            repository.reactToMessage(chatId, messageId, reaction)
+        }
+    }
 
     fun respondToToolApproval(
         context: Context,
@@ -854,6 +1063,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (title.isBlank()) return
         viewModelScope.launch {
             repository.updateChat(chatId, title = title.trim()).onSuccess {
+                recentChats.invalidate(chatId)
                 _uiState.update { cur ->
                     cur.copy(
                         activeChatTitle = if (cur.activeChatId == chatId) title.trim() else cur.activeChatTitle,
@@ -869,6 +1079,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun deleteChat(chatId: String) {
         viewModelScope.launch {
             repository.deleteChat(chatId).onSuccess {
+                recentChats.invalidate(chatId)
                 _uiState.update { cur ->
                     val remaining = cur.chats.filterNot { it.id == chatId }
                     if (cur.activeChatId == chatId) {

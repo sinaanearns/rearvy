@@ -6,6 +6,7 @@ plugins {
 
 val giphyApiKey = providers.environmentVariable("REARVY_GIPHY_API_KEY").orElse("").get().trim()
 require(giphyApiKey.matches(Regex("[A-Za-z0-9_-]*"))) { "Invalid REARVY_GIPHY_API_KEY format" }
+val localAuth = providers.gradleProperty("rearvyAuthEmulator").orNull == "true"
 val emulatorApiPort = providers.gradleProperty("rearvyEmulatorApiPort").orNull?.let {
     requireNotNull(it.toIntOrNull()?.takeIf { port -> port in 1..65535 }) {
         "rearvyEmulatorApiPort must be a valid TCP port"
@@ -29,6 +30,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField("boolean", "LOCAL_AUTH", "false")
             buildConfigField("int", "EMULATOR_API_PORT", "0")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -38,6 +40,7 @@ android {
             )
         }
         debug {
+            buildConfigField("boolean", "LOCAL_AUTH", (localAuth && emulatorApiPort != 0).toString())
             buildConfigField("int", "EMULATOR_API_PORT", emulatorApiPort.toString())
             isMinifyEnabled = false
         }
@@ -61,6 +64,10 @@ android {
 }
 
 dependencies {
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.2")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

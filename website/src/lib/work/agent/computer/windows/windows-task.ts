@@ -34,6 +34,18 @@ export type WindowsTaskResult = { outcome: "done" | "stuck" | "stopped" | "out_o
 
 type Decide = (input: { instruction: string; screenshot: string; width: number; height: number; history: string[] }) => Promise<WindowsStep>;
 
+// Match the entire request. A shortcut must never silently discard a second instruction.
+function windowsShortcut(instruction: string) {
+  const target = /^(?:please\s+)?(?:open|launch|show)\s+(?:the\s+)?(?:windows\s+)?(settings|file explorer|task manager)[.!]?$/i
+    .exec(instruction.trim())?.[1]?.toLowerCase();
+  switch (target) {
+    case "settings": return { key: "win+i", label: "Windows Settings" };
+    case "file explorer": return { key: "win+e", label: "File Explorer" };
+    case "task manager": return { key: "ctrl+shift+esc", label: "Task Manager" };
+    default: return null;
+  }
+}
+
 /**
  * Works a task on the user's Windows computer: look at the screen, ask the AI for the next move, do it, repeat until
  * it says it is finished or stuck. Runs in the desktop app's window so the screen never leaves this PC except as the
@@ -51,16 +63,26 @@ export async function runWindowsTask(input: {
 }): Promise<WindowsTaskResult> {
   const history: string[] = [];
   const maxSteps = input.maxSteps ?? WINDOWS_TASK_MAX_STEPS;
+  const shortcut = windowsShortcut(input.instruction);
   for (let step = 1; step <= maxSteps; step += 1) {
     if (input.signal?.aborted) return { outcome: "stopped", say: "Stopped.", steps: step - 1 };
-    const shot = await input.bridge.screenshot({ quality: 60 });
-    const decision = await input.decide({
-      instruction: input.instruction,
-      screenshot: shot.jpegBase64,
-      width: shot.width,
-      height: shot.height,
-      history,
-    });
+    let decision: WindowsStep;
+    if (shortcut) {
+      decision = {
+        status: "continue",
+        say: `Opening ${shortcut.label}…`,
+        action: { type: "press", key: shortcut.key },
+      };
+    } else {
+      const shot = await input.bridge.screenshot({ quality: 60 });
+      decision = await input.decide({
+        instruction: input.instruction,
+        screenshot: shot.jpegBase64,
+        width: shot.width,
+        height: shot.height,
+        history,
+      });
+    }
     if (decision.status === "done") return { outcome: "done", say: decision.say, steps: step - 1 };
     const actions = stepActions(decision);
     if (decision.status === "stuck" || actions.length === 0) return { outcome: "stuck", say: decision.say, steps: step - 1 };
@@ -68,11 +90,13 @@ export async function runWindowsTask(input: {
     for (const action of actions) {
       if (input.signal?.aborted) return { outcome: "stopped", say: "Stopped.", steps: step - 1 };
       input.onAction?.(action);
-      await input.bridge.act(action);
+      const result = await input.bridge.act(action);
+      if (!result.ok) return { outcome: "stuck", say: "Windows did not accept the action.", steps: step - 1 };
       // Let the screen react before the next move or the next look.
       const settle = settleMs(action);
       if (settle > 0) await new Promise((resolve) => setTimeout(resolve, settle));
     }
+    if (shortcut) return { outcome: "done", say: `Sent the shortcut to open ${shortcut.label}.`, steps: step };
     history.push(`${decision.say} (${actions.map((action) => action.type).join(", ")})`);
   }
   return { outcome: "out_of_steps", say: "I ran out of steps before I could finish. Look at the screen, or ask for a smaller piece.", steps: maxSteps };

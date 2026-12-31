@@ -17,13 +17,14 @@ export type ChatAttachmentRejection<TFile extends ChatAttachmentCandidate> = {
 
 export function selectChatAttachmentFiles<TFile extends ChatAttachmentCandidate>(
   files: TFile[],
-  existingCount = 0
+  existingCount = 0,
+  limit = MAX_CHAT_ATTACHMENTS_PER_MESSAGE
 ) {
   const accepted: TFile[] = [];
   const rejected: Array<ChatAttachmentRejection<TFile>> = [];
   const remainingSlots = Math.max(
     0,
-    MAX_CHAT_ATTACHMENTS_PER_MESSAGE - existingCount
+    limit - existingCount
   );
 
   for (const file of files) {

@@ -1,7 +1,7 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 
 const defaultFirebaseConfig = {
   apiKey: "replace-with-your-firebase-api-key",
@@ -132,9 +132,19 @@ export const auth = getAuth(app);
 // Initialize Firestore
 export const db = getFirestore(app);
 
+// Local integration tests opt in only with a demo project on a loopback host.
+const localDemo = process.env.NODE_ENV === "development" &&
+  process.env.NEXT_PUBLIC_REARVY_EMULATORS === "1" &&
+  firebaseConfig.projectId.startsWith("demo-") && typeof window !== "undefined" &&
+  ["localhost", "127.0.0.1"].includes(window.location.hostname);
+if (localDemo && !auth.emulatorConfig) {
+  connectAuthEmulator(auth, "http://127.0.0.1:19099");
+  connectFirestoreEmulator(db, "127.0.0.1", 8896);
+}
+
 // Initialize Analytics only in browser environments where it's supported.
 export const analyticsPromise: Promise<Analytics | null> =
-  typeof window === "undefined"
+  typeof window === "undefined" || localDemo
     ? Promise.resolve(null)
     : isSupported()
         .then((supported) => (supported ? getAnalytics(app) : null))

@@ -56,6 +56,7 @@ function keyAction(event: KeyboardEvent): WindowsAction | null {
  * Nothing is hosted for them. Without the app there is simply no computer, and everything else in Rearvy still works.
  */
 export function WindowsComputerPanel({
+  initialInstruction,
   onClose,
   className,
   style,
@@ -64,6 +65,7 @@ export function WindowsComputerPanel({
   embedded = false,
 }: {
   onClose: () => void;
+  initialInstruction?: string;
   className?: string;
   style?: React.CSSProperties;
   ref?: React.Ref<HTMLElement>;
@@ -335,6 +337,13 @@ export function WindowsComputerPanel({
     },
     [bridge, decide, trackPointer, logActivity]
   );
+  const started = useRef(false);
+  useEffect(() => {
+    if (!initialInstruction || !ready || !bridge || started.current) return;
+    started.current = true;
+    void runInstruction(initialInstruction);
+  }, [initialInstruction, ready, bridge, runInstruction]);
+  useEffect(() => () => { taskAbort.current?.abort(); }, []);
   function runCommand() {
     void runInstruction(command.trim());
   }

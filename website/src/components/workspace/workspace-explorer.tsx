@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { WorkspaceFileTree } from "./workspace-file-tree";
 import { WindowsComputerPanel } from "@/components/work/slaves/windows-computer-panel";
+import { useComputerDock } from "@/components/chat/computer-dock";
 import dynamic from "next/dynamic";
 import { OPEN_COMPUTER_TAB_EVENT } from "@/lib/work/agent/computer/windows/windows-bridge";
 import {
@@ -130,6 +131,13 @@ export function WorkspaceExplorer({ variant = "page" }: { variant?: "page" | "pa
   const { t } = useI18n();
   const { user } = useAuth();
   const [viewMode, setViewMode] = useState<ViewMode>("explorer");
+  const dock = useComputerDock();
+  useEffect(() => {
+    if (variant === "panel" && dock?.requested) {
+      setViewMode("computer");
+      dock.request(false);
+    }
+  }, [variant, dock]);
   useEffect(() => {
     if (variant !== "panel") return;
     const show = () => setViewMode("computer");
@@ -671,7 +679,8 @@ export function WorkspaceExplorer({ variant = "page" }: { variant?: "page" | "pa
           <EmployeeWorkspace embedded />
         ) : variant === "panel" && viewMode === "computer" ? (
           <div className="min-h-0 flex-1">
-            <WindowsComputerPanel embedded onClose={() => setViewMode("explorer")} />
+            {dock?.active ? <div className="h-full" ref={dock.mount} /> :
+              <WindowsComputerPanel embedded onClose={() => setViewMode("explorer")} />}
           </div>
         ) : viewMode === "explorer" ? (
           <div className="flex min-h-0 flex-1 flex-col lg:flex-row">

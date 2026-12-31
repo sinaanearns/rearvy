@@ -1,8 +1,12 @@
 ![Rearvy AI — open source chat, voice and task automation for web, desktop and Android](docs/images/rearvy.png)
 
+**[Download Windows x64](https://github.com/sinaanearns/rearvy/releases/latest/download/RearvyUserSetup-x64.exe)** · [Release notes](https://github.com/sinaanearns/rearvy/releases) · [Report an issue](https://github.com/sinaanearns/rearvy/issues)
+
 [Demos](#demos) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Desktop and Android](#desktop-and-android) · [Source map](#source-map) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 **Rearvy AI** lets you type a request, talk to Maria, or give a recurring job to an AI assistant. In Rearvy, these assistants are called **Employees**. Each can have its own role and instructions.
+
+Fork this repository to build your own version. Open a pull request against main to contribute a fix. If Rearvy helps you, star this repository to help other developers find it.
 
 ## Demos
 

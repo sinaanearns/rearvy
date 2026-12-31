@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -58,7 +57,6 @@ class ChatKeyboardShortcutTest {
                     appState = AppUiState(),
                     chatState = state,
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -70,14 +68,14 @@ class ChatKeyboardShortcutTest {
         compose.onNodeWithContentDescription("Choose GIF").assertIsDisplayed()
         compose.onNodeWithContentDescription("Chat tools").performClick()
         compose.onNodeWithTag("composer-menu").assertIsDisplayed()
-        compose.onNodeWithText("Attach image").assertIsDisplayed()
-        compose.onNodeWithText("Remember").assertIsDisplayed()
+        compose.onNodeWithText("Attach image").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("Attach a file").assertIsDisplayed().assertHasClickAction()
         val inTools = hasAnyAncestor(hasTestTag("composer-menu"))
         for (label in listOf("Choose model", "Daily usage", "Approvals on", "Approvals off")) {
             compose.onAllNodes(inTools and hasText(label, substring = true)).assertCountEquals(0)
         }
-        for (label in listOf("Employees", "Trading", "Make PDF", "Computer research", "All tools")) {
-            compose.onNodeWithText(label).assertIsDisplayed().assertHasClickAction()
+        for (label in listOf("Employees", "Trading", "Make PDF", "Computer research", "All tools", "Remember")) {
+            compose.onNodeWithText(label).assertDoesNotExist()
         }
         for (label in listOf("Improve prompt", "Attach GIF", "GIF reactions", "Daily usage", "Conversation starters", "Work in a folder", "Library", "Meetings")) {
             compose.onNodeWithText(label).assertDoesNotExist()
@@ -95,7 +93,6 @@ class ChatKeyboardShortcutTest {
                     appState = AppUiState(),
                     chatState = state.value,
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -121,7 +118,6 @@ class ChatKeyboardShortcutTest {
                     appState = AppUiState(),
                     chatState = state.value,
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -147,7 +143,6 @@ class ChatKeyboardShortcutTest {
                     appState = AppUiState(),
                     chatState = state.copy(mariaWelcome = WELCOME_MESSAGE, isMariaWelcomeRevealed = true),
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -178,7 +173,6 @@ class ChatKeyboardShortcutTest {
                     appState = AppUiState(),
                     chatState = state.value,
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
                     onRefreshUsageAndAlerts = {}
                 )
             }
@@ -212,8 +206,7 @@ class ChatKeyboardShortcutTest {
     }
 
     @Test
-    fun chatExposesMariaAndDecodesGifsAndOffersMessageReactions() {
-        var startedCall = false
+    fun chatOmitsMariaHeaderAndSupportsGifsAndMessageReactions() {
         val conversationTitle = "How much did we do this month?"
         compose.setContent {
             val app = LocalContext.current.applicationContext as RearvyApplication
@@ -231,26 +224,22 @@ class ChatKeyboardShortcutTest {
                         showMariaWelcome = false
                     ),
                     chatViewModel = chat,
-                    onOpenKnowledge = {},
-                    onRefreshUsageAndAlerts = {},
-                    onToggleCall = { startedCall = true }
+                    onRefreshUsageAndAlerts = {}
                 )
             }
         }
 
         compose.onNodeWithText(conversationTitle).assertDoesNotExist()
-        compose.onNodeWithText("Maria").assertIsDisplayed().assertHasNoClickAction()
-        compose.onNodeWithContentDescription("Call Maria").performClick()
-        compose.runOnIdle {
-            check(startedCall)
-        }
+        compose.onNodeWithText("Maria").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Call Maria").assertDoesNotExist()
         compose.onNodeWithContentDescription("Choose GIF").assertHasClickAction()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithContentDescription("Animated GIF").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Animated GIF").assertIsDisplayed()
 
-        val message = compose.onNodeWithText("Hey there")
+        compose.onNodeWithText("Save PDF").assertDoesNotExist()
+        val message = compose.onNodeWithText("Hey there", useUnmergedTree = true)
         message.performTouchInput { longClick() }
         compose.onNodeWithContentDescription("Love").performClick()
         compose.onNodeWithContentDescription("Love reaction").assertIsDisplayed()
@@ -269,7 +258,7 @@ class ChatKeyboardShortcutTest {
         val winkBadge = compose.onNodeWithContentDescription("Wink reaction")
         winkBadge.assertIsDisplayed()
         val badgeBounds = winkBadge.getBoundsInRoot()
-        val messageBounds = message.getBoundsInRoot()
+        val messageBounds = compose.onNodeWithText("Hey there").getBoundsInRoot()
         check(badgeBounds.top < messageBounds.top && badgeBounds.right >= messageBounds.right)
 
         message.performTouchInput { longClick() }

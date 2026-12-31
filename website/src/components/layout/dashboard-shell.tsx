@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSidebar } from "./sidebar-provider";
 import { Sidebar } from "./sidebar";
 import { WorkspaceExplorer } from "@/components/workspace/workspace-explorer";
+import { ComputerDockProvider } from "@/components/chat/computer-dock";
 import { WorkspaceAppsProvider } from "@/components/workspace/workspace-apps-context";
 import { Topbar } from "./topbar";
 import { DesktopAppBanner } from "./desktop-app-banner";
@@ -131,6 +132,7 @@ export function DashboardShell({
     }, [isFullHeightRoute]);
 
     return (
+        <ComputerDockProvider>
         <WorkspaceAppsProvider
             enabled={pathname.startsWith("/workspace")}
         >
@@ -203,5 +205,6 @@ export function DashboardShell({
                 </div>
             </div>
         </WorkspaceAppsProvider>
+        </ComputerDockProvider>
     );
 }

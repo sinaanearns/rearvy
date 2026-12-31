@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { estimateRequestTokens, requestFitsProvider } from "./provider-limits";
+import { estimateMessageChars, estimateRequestTokens, requestFitsProvider } from "./provider-limits";
+
+test("desktop screenshots count as image tokens, long text still counts in full", () => {
+  const image = "data:image/png;base64," + "a".repeat(90000);
+  assert.ok(estimateMessageChars([{ type: "image", image }]) < 5000);
+  assert.ok(estimateMessageChars([{ type: "file", mediaType: "image/png", data: image }]) < 5000);
+  assert.ok(estimateMessageChars([{ type: "text", text: image }]) > 90000);
+});
 
 test("a Maria-sized request (big prompt plus twelve tools) does not fit Groq's free tier", () => {
   const estimate = estimateRequestTokens({ systemChars: 14_000, messageChars: 3_000, toolCount: 12, outputTokens: 512 });

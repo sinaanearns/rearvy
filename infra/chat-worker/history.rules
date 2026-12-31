@@ -38,11 +38,22 @@
         && get(/databases/$(database)/documents/chats/$(chatId)).data.user_id == request.auth.uid;
       allow create: if isAuthenticated()
         && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.user_id == request.auth.uid
-        && request.resource.data.keys().hasOnly(['question','answer','created_at'])
+        && request.resource.data.keys().hasOnly(['question','answer','created_at','recorded'])
+        && request.resource.data.get('recorded', false) is bool
         && request.resource.data.question is string && request.resource.data.question.size() <= 12000
         && request.resource.data.answer is string && request.resource.data.answer.size() <= 32000
         && request.resource.data.created_at == request.time;
       allow update, delete: if false;
+    }
+
+    match /chats/{chatId}/recordings/{turnId} {
+      allow get: if isAuthenticated()
+        && get(/databases/$(database)/documents/chats/$(chatId)).data.user_id == request.auth.uid;
+      allow create: if isAuthenticated()
+        && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.user_id == request.auth.uid
+        && getAfter(/databases/$(database)/documents/chats/$(chatId)/text_turns/$(turnId)).data.recorded == true
+        && request.resource.data.keys().hasOnly(['audio'])
+        && request.resource.data.audio is string && request.resource.data.audio.size() <= 699084;
     }
 
     match /projects/{projectId} {

@@ -66,3 +66,15 @@ test("trusted model context includes this turn's balance and forbids guessing da
   assert.match(context, /Do not treat context-window tokens/);
   assert.match(context, /Never invent a token balance/);
 });
+test("hosted usage reports completed requests without inventing a remaining balance", () => {
+  const snapshot = dailyAiUsageSchema.parse({
+    status: "tracked", unit: "requests", used: 12, remainingTokens: null,
+    measuredAt: Date.parse("2026-12-28T16:00:00Z"), resetAt: Date.parse("2026-12-29T00:00:00Z"),
+  });
+  assert.equal(dailyAiUsagePercent(snapshot), null);
+  const answer = formatDailyAiUsageAnswer(snapshot, "UTC");
+  assert.match(answer, /12 model requests/);
+  assert.match(answer, /midnight UTC/);
+  assert.doesNotMatch(answer, /% left|tokens left/);
+  assert.equal(isDailyAiUsageQuestion("Rearvy AI usage"), true);
+});

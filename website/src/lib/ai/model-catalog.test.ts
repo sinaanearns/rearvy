@@ -49,11 +49,11 @@ test("specialists are assigned to the situations they are strongest at", () => {
   );
   assert.equal(
     getTaskModelCandidates("route_selection")[0],
-    NVIDIA_MODEL_IDS.nemotronLightning
+    NVIDIA_MODEL_IDS.qwen4
   );
   assert.equal(
     getTaskModelCandidates("workflow_reasoning")[0],
-    NVIDIA_MODEL_IDS.nemotronSuper
+    NVIDIA_MODEL_IDS.qwen4
   );
   assert.equal(
     getTaskModelCandidates("research_synthesis")[0],
@@ -65,9 +65,9 @@ test("specialists are assigned to the situations they are strongest at", () => {
   );
 });
 
-test("Kimi is cataloged as a manual long-context specialist", () => {
+test("Retired Kimi is recognized only for compatibility", () => {
   const kimi = getModelCatalogEntry(NVIDIA_MODEL_IDS.kimiK2_6);
   assert.equal(kimi?.fullName, "Moonshot AI Kimi K2.6");
-  assert.equal(kimi?.selectionMode, "manual");
+  assert.equal(kimi?.selectionMode, "deprecated");
   assert.ok(kimi?.routeTasks.includes("research_synthesis"));
 });

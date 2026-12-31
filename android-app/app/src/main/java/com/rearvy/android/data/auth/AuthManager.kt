@@ -1,6 +1,7 @@
 package com.rearvy.android.data.auth
 
 import android.app.Activity
+import com.rearvy.android.BuildConfig
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -33,7 +34,9 @@ class AuthManager(context: Context) {
     private val appContext = context.applicationContext
     private val authScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val firebaseApp: FirebaseApp = ensureFirebaseApp(appContext)
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance(firebaseApp)
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(firebaseApp).apply {
+        if (BuildConfig.DEBUG && BuildConfig.LOCAL_AUTH) useEmulator("10.0.2.2", 19099)
+    }
 
     private val _currentUser = MutableStateFlow(auth.currentUser?.toAuthUser())
     val currentUser: StateFlow<AuthUser?> = _currentUser.asStateFlow()
@@ -149,6 +152,14 @@ class AuthManager(context: Context) {
         }
 
         fun ensureFirebaseApp(context: Context): FirebaseApp {
+            if (BuildConfig.DEBUG && BuildConfig.LOCAL_AUTH) {
+                val name = "rearvy-local-test"
+                return FirebaseApp.getApps(context).find { it.name == name }
+                    ?: FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+                        .setApiKey("demo-rearvy-staffing")
+                        .setApplicationId(FirebaseDefaults.APP_ID)
+                        .setProjectId("demo-rearvy-staffing").build(), name)
+            }
             val existing = FirebaseApp.getApps(context).firstOrNull()
             if (existing != null) return existing
 

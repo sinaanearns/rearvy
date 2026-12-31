@@ -18,11 +18,11 @@ export function MariaUsageRing({ state, onRefresh }: {
   useEffect(() => {
     // Anchor to the server's remaining duration. A wrong desktop date must not
     // change the countdown, and leaving the ring must not restart it.
-    deadline.current = usage?.status === "limited"
+    deadline.current = usage && usage.resetAt !== null
       ? performance.now() + usage.resetAt - usage.measuredAt : null;
   }, [usage]);
   useEffect(() => {
-    if (!open || usage?.status !== "limited") return;
+    if (!open || !usage || usage.resetAt === null) return;
     let refreshed = false;
     const tick = () => {
       const seconds = Math.max(0, Math.ceil(((deadline.current ?? performance.now()) - performance.now()) / 1000));
@@ -40,13 +40,14 @@ export function MariaUsageRing({ state, onRefresh }: {
     `Resets in ${Math.floor(secondsLeft / 3600)}h ${String(Math.floor(secondsLeft % 3600 / 60)).padStart(2, "0")}m ${String(secondsLeft % 60).padStart(2, "0")}s`;
   const percent = usage ? dailyAiUsagePercent(usage) : null;
   const label = percent !== null ? `${percent}% of daily AI allowance left` :
+    usage?.status === "tracked" ? `${usage.used.toLocaleString("en-US")} AI ${usage.used === 1 ? "request" : "requests"} today` :
     state.status === "signed-out" ? "Sign in to see daily AI usage" :
     state.status === "loading" ? "Checking daily AI usage" :
     usage?.status === "unmetered" ? "Daily AI allowance is not enabled" : "Daily AI usage unavailable";
   const amount = usage?.status === "limited" && usage.unit === "tokens"
-    ? `${usage.remaining.toLocaleString("en-US")} of ${usage.limit.toLocaleString("en-US")} tokens left today`
+    ? `${usage.remaining.toLocaleString("en-US")} of ${usage.limit.toLocaleString("en-US")} ${usage.unit} left today`
     : null;
-  const showCountdown = open && usage?.status === "limited";
+  const showCountdown = open && usage && usage.resetAt !== null;
   const reveal = () => { setOpen(true); onRefresh(); };
 
   return (
@@ -70,7 +71,9 @@ export function MariaUsageRing({ state, onRefresh }: {
           pathLength="100" strokeDasharray={`${percent} 100`} transform="rotate(-90 12 12)"
           className="text-emerald-400"
         />}
-        {percent === null && <text x="12" y="15.5" textAnchor="middle" fontSize="10" fill="rgba(255,255,255,.6)">{state.status === "loading" ? "…" : "?"}</text>}
+        {percent === null && <text x="12" y="15.5" textAnchor="middle" fontSize="10" fill="rgba(255,255,255,.6)">
+          {usage?.status === "tracked" ? (usage.used < 100 ? usage.used : "99+") : state.status === "loading" ? "…" : "?"}
+        </text>}
         {showCountdown && <text data-usage-countdown x="12" textAnchor="middle" fontSize="4.5" fill="currentColor" className="text-emerald-400">
           {secondsLeft === null || secondsLeft === 0
             ? <tspan x="12" y="14">…</tspan>

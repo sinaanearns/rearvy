@@ -17,7 +17,7 @@ const ROUTES = [
     lastModified: HOMEPAGE_UPDATED_AT,
   },
   {
-    path: '/ai',
+    path: '/labs',
     changeFrequency: 'weekly',
     priority: 0.9,
     lastModified: HOMEPAGE_UPDATED_AT,

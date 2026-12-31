@@ -5,8 +5,8 @@ import { execFileSync } from "child_process";
 import { getWindowsInstallerIntegrity, verifyWindowsUpdateMetadata } from "./desktop/windows-update-metadata.mjs";
 
 const DEFAULT_OWNER = "sinaanearns";
-const DEFAULT_REPO = "rearvy-desktop-releases";
-const PRIVATE_SOURCE_REPO = "sinaanearns/rearvy";
+const DEFAULT_REPO = "rearvy";
+const PRIVATE_SOURCE_REPO = "sinaanearns/rearvy-private-history";
 const OWNER = process.env.REARVY_RELEASE_GITHUB_OWNER || process.env.GITHUB_OWNER || DEFAULT_OWNER;
 const REPO = process.env.REARVY_RELEASE_GITHUB_REPO || process.env.GITHUB_REPO || DEFAULT_REPO;
 const TOKEN = process.env.GITHUB_TOKEN || process.env.DESKTOP_RELEASE_TOKEN;

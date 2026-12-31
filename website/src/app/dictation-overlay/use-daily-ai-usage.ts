@@ -53,9 +53,9 @@ export function useDailyAiUsage(userId: string | null) {
             },
           });
           const elapsed = performance.now() - startedAt;
-          expiresAt = usage.status === "limited" ? startedAt + usage.resetAt - usage.measuredAt : null;
+          expiresAt = usage.resetAt === null ? null : startedAt + usage.resetAt - usage.measuredAt;
           delay = dailyAiUsageRefreshDelay(usage, elapsed);
-          resetsBeforePoll = usage.status === "limited" && usage.resetAt - usage.measuredAt - elapsed <= 60_000;
+          resetsBeforePoll = usage.resetAt !== null && usage.resetAt - usage.measuredAt - elapsed <= 60_000;
           retryDelay = 60_000;
           // A response from before midnight is already expired. Do not flash yesterday's balance.
           publish(delay === 0 ? { status: "loading" } : { status: "ready", usage });

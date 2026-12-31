@@ -7,6 +7,7 @@ import {
   summarizeCallSession,
 } from "@/lib/meetings/call-presence/brain";
 import {
+  mapCallStatus,
   resolveMeetingBotProvider,
   synthesizeMariaSpeechMp3Base64,
   verifyWebhookSignature,
@@ -23,7 +24,6 @@ import {
   detectMariaWakeWord,
   requiresBotOnCall,
   runsPrivateBackground,
-  type CallSessionStatus,
   type SpokenCallUtterance,
 } from "@/lib/meetings/call-presence/types";
 import { createServerLogger } from "@/lib/server-logger";
@@ -41,18 +41,6 @@ function extractSignatureHeader(request: NextRequest): string | null {
     request.headers.get("x-recall-signature") ||
     request.headers.get("x-webhook-signature")
   );
-}
-
-function mapStateEvent(raw: string | undefined): CallSessionStatus | null {
-  if (!raw) return null;
-  const s = raw.toLowerCase();
-  if (s.includes("wait")) return "in_waiting_room";
-  if (s.includes("join") || s.includes("launch")) return "joining";
-  if (s.includes("in_call") || s.includes("recording") || s.includes("joined")) return "in_call";
-  if (s.includes("leav")) return "leaving";
-  if (s.includes("done") || s.includes("end") || s.includes("complete")) return "ended";
-  if (s.includes("fail") || s.includes("error") || s.includes("fatal")) return "failed";
-  return null;
 }
 
 function extractTranscriptFromPayload(payload: Record<string, unknown>): {
@@ -138,7 +126,7 @@ export async function POST(request: NextRequest) {
   const secret = process.env.MEETING_BOT_WEBHOOK_SECRET;
   const sig = extractSignatureHeader(request);
 
-  if (!verifyWebhookSignature(rawBody, sig, secret)) {
+  if (!verifyWebhookSignature(rawBody, sig, secret, request.headers)) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
   }
 
@@ -165,7 +153,11 @@ export async function POST(request: NextRequest) {
     : {}) as Record<string, unknown>;
 
   // 1. State change events
-  if (eventType.includes("state") || eventType.includes("status")) {
+  if (session.status === "ended" || session.status === "failed") {
+    return NextResponse.json({ ok: true, ignored: "closed_session" });
+  }
+  const lifecycle = session.provider === "recall" && eventType.startsWith("bot.");
+  if (lifecycle || eventType.includes("state") || eventType.includes("status")) {
     const rawState =
       typeof data.new_state === "string"
         ? data.new_state
@@ -174,7 +166,7 @@ export async function POST(request: NextRequest) {
           : typeof data.state === "string"
             ? data.state
             : undefined;
-    const mapped = mapStateEvent(rawState);
+    const mapped = mapCallStatus(lifecycle && eventType !== "bot.status_change" ? eventType : rawState);
     if (mapped) {
       if (mapped === "ended") {
         const summary =

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isRequestBodyError, readJsonRecord } from "@/lib/api/request-body";
+import { normalizeChatReaction } from "@/lib/chat/chat-emotion";
 import { getUserFromRequest } from "@/lib/firebase/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/schema";
@@ -128,6 +129,42 @@ export async function PATCH(
 
     if (!action) {
       return NextResponse.json({ error: "Action is required" }, { status: 400 });
+    }
+
+    if (action === "react") {
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      if (!messageId || !/^[a-zA-Z0-9_-]{1,150}$/.test(messageId)) {
+        return NextResponse.json({ error: "Valid messageId is required" }, { status: 400 });
+      }
+      const reactionRaw = body?.reaction;
+      let normalizedReaction: string | null = null;
+      if (reactionRaw !== null && reactionRaw !== undefined && reactionRaw !== "") {
+        const normalized = normalizeChatReaction(reactionRaw);
+        if (!normalized) {
+          return NextResponse.json({ error: "Unsupported reaction" }, { status: 400 });
+        }
+        normalizedReaction = normalized.emoji;
+      }
+
+      const messageRef = adminDb.collection(COLLECTIONS.MESSAGES).doc(messageId);
+      const messageDoc = await messageRef.get();
+      if (!messageDoc.exists) {
+        return NextResponse.json({ error: "Message not found" }, { status: 404 });
+      }
+      const messageData = messageDoc.data() as { chat_id?: string } | undefined;
+      if (messageData?.chat_id !== chatId) {
+        return NextResponse.json({ error: "Message does not belong to this chat" }, { status: 403 });
+      }
+
+      await messageRef.update({
+        "metadata.userReaction": normalizedReaction ?? FieldValue.delete(),
+      });
+
+      return NextResponse.json({
+        ok: true,
+        messageId,
+        userReaction: normalizedReaction,
+      });
     }
 
     if (!isOwner) {

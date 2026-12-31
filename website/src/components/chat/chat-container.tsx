@@ -1,6 +1,7 @@
 "use client";
 
 import { chatApi } from "@/lib/chat/chat-api";
+import { desktopProvider } from "@/lib/chat/desktop-provider";
 import {
   getDesktopWorkflowHandoffs,
   isScreenshotOnlyDesktopWorkflow,
@@ -20,14 +21,20 @@ import {
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
-import { useSidebar } from "@/components/layout/sidebar-provider";
-import { isComputerRequest } from "@/lib/work/agent/computer/desktop/computer-intent";
-import { getWindowsComputerBridge, OPEN_COMPUTER_TAB_EVENT, WINDOWS_TASK_EVENT } from "@/lib/work/agent/computer/windows/windows-bridge";
+import { ChatComputer } from "./chat-computer";
+import { IntegrationSuggestions } from "./integration-suggestions";
+import { shouldOfferComputer } from "@/lib/chat/task-recommendations";
+import { localDeviceIntent } from "@/lib/desktop/windows-intent";
+import { hostedDocumentPrompt, isPdfAttachment } from "@/lib/desktop/chat-perception";
 import { ComputerUseBanner } from "./computer-use-banner";
 import { getComputerTaskState } from "@/lib/computer-use/client";
 import { getIdToken } from "@/lib/firebase/auth";
 import { Button } from "@/components/ui/button";
 import { MessageBubble } from "./message-bubble";
+import { MotionStudio, type MotionJob } from "./motion-studio";
+import { motionRequest } from "@/lib/motion/brief";
+import { staffingRequest } from "./staffing";
+import { staffingIntent, resultId } from "@/lib/manpower/routing";
 import { ChatInput } from "./chat-input";
 import { ChatTemplates } from "./chat-templates";
 import { TokenUsageMeter } from "./token-usage-meter";
@@ -94,13 +101,14 @@ import {
 import { MEMORY_UPDATED_EVENT } from "@/lib/memory-events";
 import {
   getChatSessionKey,
+  answerDeviceQuestion,
   getOrCreateChatClientSession,
   hydrateChatClientSessionMessages,
   promoteChatClientSession,
   updateChatClientSessionRequest,
   type PersistentChatMessage,
 } from "@/lib/chat/client-chat-sessions";
-import { dedupeMessagesForDisplay } from "@/lib/chat/message-dedupe";
+import { dedupeMessagesForDisplay, replyRequest } from "@/lib/chat/message-dedupe";
 import {
   ASK_USER_TOOL_NAME,
   buildTypedAskUserResponse,
@@ -145,6 +153,7 @@ interface ChatContainerProps {
 
 type ChatMessage = PersistentChatMessage;
 type PendingOutgoingMessage = {
+  attachmentText?: string;
   text: string;
   files: File[];
   screenCaptureAttempted?: boolean;
@@ -754,6 +763,7 @@ async function attachScreenCaptureIfRequested(
     message.screenCaptureAttempted ||
     !trimmedText ||
     !isScreenReadIntent(trimmedText) ||
+    message.files.some(file => file.name === "Rearvy-voice-note") ||
     hasImageFile(message.files)
   ) {
     return message;
@@ -804,7 +814,7 @@ export function ChatContainer({
 
   const pathname = usePathname();
   const router = useRouter();
-  const { isPanelsOpen, setPanelsOpen } = useSidebar();
+  const [computerTask, setComputerTask] = useState<{ session: string; text: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollFollow] = useState(() => new ChatScrollFollowController());
   const pendingRouteChatIdRef = useRef<string | null>(null);
@@ -852,6 +862,7 @@ export function ChatContainer({
   );
   const activeDesktopWorkflowIdRef = useRef<string | null>(null);
   const [isBrowserPaneOpen, setIsBrowserPaneOpen] = useState(false);
+  const [hiddenSession, setHiddenSession] = useState<string | null>(null);
   const [isGlimsPaneOpen, setIsGlimsPaneOpen] = useState(false);
   const [glimsPaneTab, setGlimsPaneTab] = useState<GlimsTabId>("");
   const [hasActiveDesktopWorkflow, setHasActiveDesktopWorkflow] = useState(false);
@@ -1315,6 +1326,7 @@ export function ChatContainer({
 
   const {
     messages,
+    setMessages,
     sendMessage,
     stop,
     status,
@@ -1334,6 +1346,31 @@ export function ChatContainer({
     () => dedupeMessagesForDisplay(messages),
     [messages]
   );
+  const assistantReactionsByUserId = useMemo(() => {
+    const reactions = new Map<string, string>();
+    let latestUserId: string | null = null;
+    for (const msg of displayMessages) {
+      const meta = asRecord(msg.metadata);
+      if (msg.role === "user") {
+        latestUserId = msg.id;
+        if (typeof meta?.assistantReaction === "string" && meta.assistantReaction.trim()) {
+          reactions.set(msg.id, meta.assistantReaction);
+        }
+      } else if (msg.role === "assistant") {
+        const reaction = typeof meta?.userMessageReaction === "string" ? meta.userMessageReaction : null;
+        if (reaction) {
+          const targetId =
+            typeof meta?.userMessageId === "string" && meta.userMessageId.trim()
+              ? meta.userMessageId
+              : latestUserId;
+          if (targetId) {
+            reactions.set(targetId, reaction);
+          }
+        }
+      }
+    }
+    return reactions;
+  }, [displayMessages]);
   // What this user already sent in the open chat, for Up-arrow recall in the composer.
   const sentHistory = useMemo(
     () =>
@@ -1833,7 +1870,7 @@ export function ChatContainer({
   const lastMessageId = messages[messages.length - 1]?.id;
   const lastMessageRole = messages[messages.length - 1]?.role;
   useEffect(() => {
-    if (!user || !lastMessageId || lastMessageRole !== "assistant" || isLoading || error) return;
+    if (desktopProvider(effectiveModel) || !user || !lastMessageId || lastMessageRole !== "assistant" || isLoading || error) return;
     const turns = messages
       .filter((message) => message.role === "user" || message.role === "assistant")
       .slice(-4)
@@ -1869,12 +1906,17 @@ export function ChatContainer({
       controller.abort();
     };
     // Keyed on the finished reply only; `messages` is read when it fires.
-  }, [lastMessageId, lastMessageRole, isLoading, error, user]);
+  }, [lastMessageId, lastMessageRole, isLoading, error, user, effectiveModel]);
   const activeSuggestion =
     nextSuggestion && nextSuggestion.forId === lastMessageId && !isLoading && !error
       ? nextSuggestion.text
       : undefined;
-  const effectiveIsLoading = isLoading || isBrowserDriving;
+  const staffingPaused = useRef(false);
+  const [paused, setPaused] = useState(false);
+  const staffingTask = useRef<AbortController | null>(null);
+  const [staffingStatus, setStaffingStatus] = useState("");
+  useEffect(() => () => { staffingTask.current?.abort(); }, [chatId, user?.uid]);
+  const effectiveIsLoading = isLoading || isBrowserDriving || !!staffingStatus;
   const pendingQuestion = useMemo(
     () => (isLoading ? null : findPendingAskUserQuestion(messages)),
     [isLoading, messages]
@@ -1901,27 +1943,47 @@ export function ChatContainer({
 
   const dispatchMessage = useCallback(
     async (message: PendingOutgoingMessage) => {
+      const last = messages.at(-1);
+      const previous = last?.role === "assistant" ? resultId(last.parts.filter(p => p.type === "text").map(p => p.text).join("")) : undefined;
+      if (staffingIntent(message.text,previous)) {
+        if (staffingTask.current) return;
+        const task = new AbortController();
+        staffingTask.current = task;
+        try {
+          const text = await staffingRequest(message.text, message.files, previous, task.signal, setStaffingStatus, async () => {
+            while (staffingPaused.current && !task.signal.aborted) await new Promise(resolve => setTimeout(resolve, 200));
+          });
+          if (!task.signal.aborted) await sendMessage({text});
+        } catch (err) {
+          if (!task.signal.aborted) {
+            toast.error(err instanceof Error ? err.message : "Staffing unavailable.");
+            setInput(message.text);
+          }
+        } finally {
+          staffingPaused.current = false;
+          setPaused(false);
+          staffingTask.current = null;
+          setStaffingStatus("");
+        }
+        return;
+      }
       const preparedMessage = await attachScreenCaptureIfRequested(message);
       const trimmedText = preparedMessage.text.trim();
-      const outgoingFiles = preparedMessage.files;
+      const pdf = !!preparedMessage.attachmentText && preparedMessage.files.some(isPdfAttachment);
+      const outgoingFiles = pdf ? preparedMessage.files.filter(file => !isPdfAttachment(file)) : preparedMessage.files;
 
       const hasFiles = outgoingFiles.length > 0;
       const files = hasFiles ? createFileList(outgoingFiles) : null;
 
       scrollFollow.resume();
 
-      if (files && trimmedText) {
-        sendMessage({
-          text: trimmedText,
-          files,
-        });
-        return;
-      }
-
-      if (files) {
-        sendMessage({
-          files,
-        });
+      if (files || pdf) {
+        const attachmentText = preparedMessage.attachmentText;
+        const hosted = process.env.NEXT_PUBLIC_DESKTOP_BUILD === "true" || process.env.NEXT_PUBLIC_REARVY_EDGE_CHAT === "1";
+        const text = hosted && pdf && attachmentText ? hostedDocumentPrompt(trimmedText, attachmentText)
+          : trimmedText || (attachmentText ? "Read the attached document." : undefined);
+        sendMessage(files ? { files, text } : { text: text || "Read the attached document." },
+          attachmentText && !hosted ? { body: { attachmentText } } : undefined);
         return;
       }
 
@@ -1929,7 +1991,7 @@ export function ChatContainer({
         text: trimmedText,
       });
     },
-    [scrollFollow, sendMessage]
+    [scrollFollow, sendMessage, messages]
   );
 
   useEffect(() => {
@@ -2196,46 +2258,90 @@ export function ChatContainer({
     sendMessage,
   ]);
 
+  const [motion, setMotion] = useState<MotionJob | null>(null);
+  const motionSession = JSON.stringify([sessionKey, user?.uid]);
+  const currentComputer = computerTask?.session === motionSession ? computerTask : null;
+  const inlineSession = activeBrowserSessionId && !currentComputer && !isBrowserPaneOpen &&
+    hiddenSession !== activeBrowserSessionId && latestBrowserToolOutput?.status !== "closed" &&
+    latestBrowserToolOutput?.status !== "failed" ? activeBrowserSessionId : null;
+  useEffect(() => {
+    if (computerTask && !currentComputer) setComputerTask(null);
+  }, [computerTask, currentComputer]);
+  const currentMotion = motion?.session === motionSession ? motion : null;
+  useEffect(() => {
+    if (motion && !currentMotion) setMotion(null);
+  }, [motion, currentMotion]);
+
   const handleSend = useCallback(
-    async (text: string, files?: File[]) => {
+    async (text: string, files?: File[], attachmentText?: string) => {
       const trimmedText = text.trim();
       const normalizedFiles = files?.length ? files : [];
       const hasFiles = normalizedFiles.length > 0;
       if (!trimmedText && !hasFiles) return;
+
+      if (desktopProvider(effectiveModel)) {
+        if (hasFiles || attachmentText) return void toast.error("Connected models support text only.");
+        if (isLoading) return void toast.error("Wait for the current reply to finish.");
+        setInput("");
+        scrollFollow.resume();
+        await sendMessage({ text: trimmedText });
+        return;
+      }
+
+      if (!isLoading && staffingIntent(trimmedText)) {
+        if (staffingTask.current) return;
+        setInput("");
+        scrollFollow.resume();
+        void dispatchMessage({ text: trimmedText, files: normalizedFiles, attachmentText });
+        return;
+      }
+
+      const answer = window.electron?.system?.deviceFact;
+      const fact = !hasFiles && !pendingQuestion && !isLoading && answer && localDeviceIntent(trimmedText);
+      if (fact && answer) {
+        void answerDeviceQuestion(chatSession.chat, trimmedText, () => answer(fact));
+        setInput("");
+        scrollFollow.resume();
+        requestAnimationFrame(scrollToBottom);
+        return;
+      }
+
+      if (!pendingQuestion && motionRequest(trimmedText)) {
+        setMotion({ id: crypto.randomUUID(), session: motionSession, text: trimmedText, files: normalizedFiles });
+        setInput("");
+        scrollFollow.resume();
+        requestAnimationFrame(scrollToBottom);
+        return;
+      }
 
       // Detect "continue this as a new project" intent
       const projectIntentMatch = trimmedText.match(
         /(?:continue\s+(?:this\s+)?as\s+(?:a\s+)?new\s+project|make\s+(?:this\s+)?(?:into\s+)?(?:a\s+)?(?:new\s+)?project|convert\s+(?:this\s+)?(?:chat\s+)?(?:to\s+|into\s+)?(?:a\s+)?(?:new\s+)?project|create\s+(?:a\s+)?(?:new\s+)?project\s+from\s+this)(?:\s+(?:called|named)\s+["']?([^"'\n\r.]+)["']?)?/i
       );
 
-      if (projectIntentMatch) {
+      if (projectIntentMatch && !hasFiles) {
         const customName = projectIntentMatch[1]?.trim();
         triggerContinueProject(customName);
         setInput("");
         return;
       }
 
-      // "Open Wispr Flow", "download VS Code": the Windows computer on this PC does it in the side panel's Computer tab, where it can be watched.
-      if (!hasFiles && !isLoading && window.innerWidth >= 768 && isComputerRequest(trimmedText)) {
-        const bridge = getWindowsComputerBridge();
-        const state = bridge ? await bridge.status().then((status) => status.state).catch(() => null) : null;
-        if (state === "ready") {
-          setInput("");
-          const panelWasOpen = isPanelsOpen;
-          setPanelsOpen(true);
-          window.setTimeout(() => window.dispatchEvent(new Event(OPEN_COMPUTER_TAB_EVENT)), panelWasOpen ? 0 : 300);
-          window.setTimeout(
-            () => window.dispatchEvent(new CustomEvent(WINDOWS_TASK_EVENT, { detail: { instruction: trimmedText } })),
-            panelWasOpen ? 300 : 1200
-          );
-          toast.message("Doing that on your Windows computer. Watch it in the Computer tab.");
+      if (!hasFiles && !pendingQuestion && !isLoading && shouldOfferComputer(trimmedText)) {
+        if (currentComputer) {
+          toast.message("Use the open computer or close it before starting another task.");
           return;
         }
+        setComputerTask({ session: motionSession, text: trimmedText });
+        setInput("");
+        scrollFollow.resume();
+        requestAnimationFrame(scrollToBottom);
+        return;
       }
 
       const nextMessage = await attachScreenCaptureIfRequested({
         text: trimmedText,
         files: normalizedFiles,
+        attachmentText,
       });
 
       if (isLoading) {
@@ -2273,12 +2379,16 @@ export function ChatContainer({
     [
       dispatchMessage,
       handleToolOutput,
+      effectiveModel,
+      sendMessage,
+      chatSession,
       isLoading,
-      isPanelsOpen,
+      currentComputer,
       pendingQuestion,
       scrollFollow,
-      setPanelsOpen,
       triggerContinueProject,
+      motionSession,
+      scrollToBottom,
     ]
   );
 
@@ -2287,6 +2397,48 @@ export function ChatContainer({
   };
 
   const resolvedMessageChatId = activeChatId ?? chatId;
+
+  const handleReactMessage = useCallback(
+    async (messageId: string, reaction: string | null) => {
+      setMessages((currentMessages) =>
+        currentMessages.map((msg) => {
+          if (msg.id !== messageId) return msg;
+          const existingMeta = asRecord(msg.metadata) ?? {};
+          const nextMeta = { ...existingMeta };
+          if (reaction) {
+            nextMeta.userReaction = reaction;
+          } else {
+            delete nextMeta.userReaction;
+          }
+          return {
+            ...msg,
+            metadata: nextMeta as ChatMessage["metadata"],
+          };
+        })
+      );
+
+      if (!resolvedMessageChatId || !user) return;
+      try {
+        const token = await user.getIdToken();
+        if (!token) return;
+        await fetch(chatApi(`/api/dashboard/chats/${encodeURIComponent(resolvedMessageChatId)}`), {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            action: "react",
+            messageId,
+            reaction,
+          }),
+        });
+      } catch (err) {
+        log.warn("Could not persist message reaction:", err);
+      }
+    },
+    [resolvedMessageChatId, setMessages, user]
+  );
 
   return (
     <>
@@ -2332,7 +2484,7 @@ export function ChatContainer({
                 </div>
               ) : null}
 
-              {latestBrowserToolOutput && !isBrowserPaneOpen ? (
+              {latestBrowserToolOutput && !isBrowserPaneOpen && !inlineSession && !currentComputer ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border/70 bg-card/70 px-4 py-3 shadow-sm">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -2388,26 +2540,55 @@ export function ChatContainer({
                 </div>
               ) : null}
 
-              {messages.length === 0 ? (
+              {messages.length === 0 && !currentMotion && !currentComputer ? (
                 <ChatTemplates
                   onSelect={handleTemplateClick}
                 />
               ) : (
-                displayMessages.map((message) => (
-                  <Fragment key={`${user?.uid ?? "signed-out"}:${message.id}`}>
-                    <MessageBubble
-                      message={message}
-                      isLoading={isLoading && message.id === messages[messages.length - 1]?.id}
-                      isLatestMessage={message.id === messages[messages.length - 1]?.id}
-                      chatId={resolvedMessageChatId}
-                      browserCardMode={latestBrowserToolOutput && isBrowserPaneOpen ? "details" : "full"}
-                      onToolOutput={handleToolOutput}
-                      onToolApprovalResponse={handleToolApprovalResponse}
-                    />
-                  </Fragment>
-                ))
+                displayMessages.map((message, index) => {
+                  const meta = asRecord(message.metadata);
+                  const userReaction =
+                    typeof meta?.userReaction === "string" ? meta.userReaction : null;
+                  const assistantReaction =
+                    message.role === "user"
+                      ? assistantReactionsByUserId.get(message.id) ?? null
+                      : null;
+                  return (
+                    <Fragment key={`${user?.uid ?? "signed-out"}:${message.id}`}>
+                      <MessageBubble
+                        message={message}
+                        requestText={replyRequest(displayMessages, index)}
+                        isLoading={isLoading && message.id === messages[messages.length - 1]?.id}
+                        isLatestMessage={message.id === messages[messages.length - 1]?.id}
+                        chatId={resolvedMessageChatId}
+                        browserCardMode={latestBrowserToolOutput && isBrowserPaneOpen ? "details" : "full"}
+                        userReaction={userReaction}
+                        assistantReaction={assistantReaction}
+                        onReact={handleReactMessage}
+                        onToolOutput={handleToolOutput}
+                        onToolApprovalResponse={handleToolApprovalResponse}
+                      />
+                    </Fragment>
+                  );
+                })
               )}
 
+              {!isLoading && !currentComputer && !desktopProvider(effectiveModel) && lastMessageRole === "assistant" && sentHistory.length > 0 && (
+                <IntegrationSuggestions key={motionSession + lastMessageId} question={sentHistory.at(-1) ?? ""}
+                  reply={getMessageContent(messages[messages.length - 1] as ChatMessage)} />
+              )}
+              {currentComputer && <ChatComputer key={motionSession} task={currentComputer.text} close={() => setComputerTask(null)} />}
+              {!currentComputer && !inlineSession && !isLoading && lastMessageRole === "assistant" &&
+                !desktopProvider(effectiveModel) && sentHistory.length > 0 &&
+                /\b(?:should i|may i|can i|would you like me to) use (?:your |the |a )?(?:cloud )?(?:computer|browser)\b/i.test(getMessageContent(messages[messages.length - 1] as ChatMessage)) &&
+                <Button size="sm" variant="outline" className="self-start" onClick={() => {
+                  setComputerTask({ session: motionSession, text: sentHistory.at(-1)! });
+                  requestAnimationFrame(scrollToBottom);
+                }}>Review computer use</Button>}
+              {inlineSession && <ChatComputer key={inlineSession} existingSession={inlineSession} task="" close={() => setHiddenSession(inlineSession)} />}
+              {currentMotion && (
+                <MotionStudio key={currentMotion.id} job={currentMotion} close={() => setMotion(null)} />
+              )}
               {isLoading && messages.length > 0 && messages[messages.length - 1].role === "user" && (
                 <MessageBubble
                   key="pending-assistant"
@@ -2496,7 +2677,12 @@ export function ChatContainer({
               durationMs={lastTurnDurationMs}
               className="mb-2.5"
             />
+            {staffingStatus && <div role="status" className="text-sm text-muted-foreground">{staffingStatus} {staffingStatus.startsWith("Processing") && <button type="button" className="underline" onClick={()=>{
+              staffingPaused.current = !staffingPaused.current;
+              setPaused(staffingPaused.current);
+            }}>{paused ? "Resume" : "Pause after file"}</button>} <button type="button" className="underline" onClick={()=>staffingTask.current?.abort()}>Cancel</button></div>}
             <ChatInput
+              key={motionSession}
               sentHistory={sentHistory}
               suggestion={activeSuggestion}
               input={input}

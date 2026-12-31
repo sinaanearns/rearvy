@@ -13,17 +13,19 @@ const DEFAULT_SIGN_IN: SkyNavLink = { href: "/login", label: "Sign in" };
  */
 export function SkyNav({
   links,
+  logoHref = "/",
   signIn = DEFAULT_SIGN_IN,
   download,
 }: {
   links: readonly SkyNavLink[];
+  logoHref?: "/" | "/labs";
   signIn?: SkyNavLink;
   download?: SkyNavLink;
 }) {
   return (
     <header className="absolute inset-x-0 top-0 z-20">
       <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2 px-5 py-4 sm:gap-6 sm:px-8 sm:py-5">
-        <Link href="/" aria-label="Rearvy home" className="flex shrink-0 items-center gap-2.5">
+        <Link href={logoHref} aria-label={logoHref === "/labs" ? "Rearvy Labs" : "Rearvy home"} className="flex shrink-0 items-center gap-2.5">
           <Image src="/rearvy-logo.png" alt="" width={32} height={32} loading="eager" />
           <span className="text-[19px] font-semibold tracking-[-0.01em] text-[#0b0d17]">Rearvy</span>
         </Link>

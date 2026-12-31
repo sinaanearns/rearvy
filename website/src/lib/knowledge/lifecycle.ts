@@ -6,7 +6,7 @@ import { COLLECTIONS } from "@/lib/firebase/schema";
 import type { TenantContext } from "@/lib/tenancy/context";
 import { VISIBILITIES, canSee, normalizeVisibility, type Visibility } from "@/lib/tenancy/visibility";
 import { splitTextIntoChunks } from "./chunker";
-import { getEmbedding } from "./embedder";
+import { embeddingModel, getEmbedding } from "./embedder";
 import type { KnowledgeChunk, KnowledgeDocument } from "./types";
 
 /**
@@ -130,6 +130,7 @@ export async function replaceKnowledgeDocument(
       ...(data.tenantId ? { tenantId: data.tenantId, visibility: data.visibility } : {}),
       projectId: data.projectId,
       text: item.text,
+      embeddingModel: embeddingModel(),
       embedding: item.embedding,
       chunkIndex: index,
     };

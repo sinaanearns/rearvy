@@ -109,6 +109,7 @@ import coil.compose.AsyncImage
 import com.rearvy.android.R
 import com.rearvy.android.data.config.RearvyConfigStore
 import com.rearvy.android.data.model.ChatMessageUi
+import com.rearvy.android.data.model.showPdfFor
 import com.rearvy.android.data.model.ChatToolContent
 import com.rearvy.android.data.model.ClaudeConnection
 import com.rearvy.android.data.model.MarketCandlesResponse
@@ -134,11 +135,8 @@ fun ChatScreen(
     appState: AppUiState,
     chatState: ChatUiState,
     chatViewModel: ChatViewModel,
-    onOpenKnowledge: () -> Unit,
     onRefreshUsageAndAlerts: () -> Unit,
-    employeeWorkspace: (@Composable () -> Unit)? = null,
-    mariaState: MariaUiState = MariaUiState(),
-    onToggleCall: () -> Unit = {}
+    mariaState: MariaUiState = MariaUiState()
 ) {
     val context = LocalContext.current
     val composerFocus = remember { FocusRequester() }
@@ -146,7 +144,7 @@ fun ChatScreen(
     val dictation = chatState.dictation
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && !mariaState.isVoiceSessionActive) {
-            chatViewModel.startDictation(context.applicationContext.resources)
+            chatViewModel.startDictation(context.applicationContext)
         } else if (!granted) {
             Toast.makeText(context, R.string.dictation_permission, Toast.LENGTH_SHORT).show()
         }
@@ -172,22 +170,22 @@ fun ChatScreen(
 
     var showModelSheet by remember { mutableStateOf(false) }
     var showComposerMenu by remember { mutableStateOf(false) }
-    var showEmployees by remember { mutableStateOf(false) }
-    var manageEmployees by remember { mutableStateOf(false) }
-    if (manageEmployees && employeeWorkspace != null) {
-        ModalBottomSheet(
-            onDismissRequest = { manageEmployees = false },
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = RearvyColors.Background
-        ) { employeeWorkspace() }
-    }
-
     var showGifPicker by remember { mutableStateOf(false) }
     val waitingForWelcome = openingConversation && !chatState.isLoadingChat && !chatState.isMariaWelcomeRevealed
     LaunchedEffect(waitingForWelcome, chatState.newChatSequence, appState.user?.uid, appState.baseUrl) {
         if (waitingForWelcome) {
             delay(MARIA_WELCOME_DELAY_MS)
             chatViewModel.revealMariaWelcome(chatState.newChatSequence)
+        }
+    }
+    // Decide before Maria splits a reply into bubbles. Export the complete answer once.
+    val pdfReplies = remember(chatState.messages) {
+        buildMap {
+            chatState.messages.forEachIndexed { i, reply ->
+                if (reply.role != "assistant" || reply.isStreaming || reply.localVideo != null) return@forEachIndexed
+                val request = chatState.messages.getOrNull(i - 1) ?: return@forEachIndexed
+                if (request.role == "user" && showPdfFor(request.text, reply.text)) put(reply.id, reply.text)
+            }
         }
     }
     val transcriptMessages = rememberMariaTranscript(chatState.messages, chatViewModel::finishMariaReplyPresentation)
@@ -199,12 +197,15 @@ fun ChatScreen(
 
     val composerShape = RoundedCornerShape(20.dp)
     val hasDraft = chatState.inputText.isNotBlank() ||
-        chatState.attachedImageUri != null || chatState.attachedGif != null || chatState.attachedGiphyGif != null
-    val canSend = hasDraft && !chatState.isLoadingGif && !chatState.isLoadingChat && dictation == ChatDictationState.IDLE
+        chatState.attachedFile != null || chatState.attachedImageUri != null || chatState.attachedGif != null || chatState.attachedGiphyGif != null
+    val canSend = hasDraft && !chatState.isLoadingAttachment && !chatState.isLoadingChat && dictation == ChatDictationState.IDLE
     val reactions = remember(appState.baseUrl, appState.user?.uid) {
         appState.user?.uid?.let { ChatReactions(context, appState.baseUrl, it) }
     }
 
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        chatViewModel.attachFiles(context, uris)
+    }
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -237,7 +238,7 @@ fun ChatScreen(
                     when {
                         recording -> chatViewModel.stopDictation()
                         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                            PackageManager.PERMISSION_GRANTED -> chatViewModel.startDictation(context.applicationContext.resources)
+                            PackageManager.PERMISSION_GRANTED -> chatViewModel.startDictation(context.applicationContext)
                         else -> microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
@@ -297,14 +298,7 @@ fun ChatScreen(
             .fillMaxSize()
             .background(RearvyColors.Background)
     ) {
-        MariaChatHeader(
-            appState = appState,
-            mariaState = mariaState,
-            onToggleCall = {
-                chatViewModel.cancelDictation()
-                onToggleCall()
-            }
-        )
+        MariaChatStatus(appState = appState, mariaState = mariaState)
 
         // Notice / Error banners
         chatState.errorMessage?.let { err ->
@@ -354,7 +348,7 @@ fun ChatScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            if (chatState.isLoadingChat) {
+            if (chatState.isLoadingChat && chatState.messages.isEmpty()) {
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
                     color = RearvyColors.TextPrimary
@@ -390,10 +384,17 @@ fun ChatScreen(
                         Spacer(Modifier.height(if (startsGroup) 10.dp else 3.dp))
                         ChatMessageBubble(
                             message = msg,
-                            onSavePdf = savePdf,
+                            loadVoiceNote = if (msg.voiceNote && !msg.isStreaming) chatState.activeChatId?.let { chatId ->
+                                suspend { chatViewModel.loadVoiceNote(chatId, msg.savedId) }
+                            } else null,
+                            onConfirmStaffing = { command -> chatViewModel.sendMessage(context, overrideText = command) },
+                            onSavePdf = pdfReplies[msg.id]?.let { fullReply -> { savePdf(fullReply) } },
                             startsGroup = startsGroup,
                             endsGroup = endsGroup,
                             reactions = reactions,
+                            onReact = { reactedMsg, chosen ->
+                                chatViewModel.reactToMessage(reactedMsg.savedId, chosen?.emoji)
+                            },
                             onReply = replyToMessage,
                             loadCandles = chatViewModel::getMarketCandles,
                             onApproveTool = { callId, decision ->
@@ -450,6 +451,15 @@ fun ChatScreen(
                         IconButton(onClick = { chatViewModel.setReplyQuote(null) }) {
                             Icon(Icons.Default.Close, contentDescription = "Cancel reply", tint = RearvyColors.TextPrimary)
                         }
+                    }
+                }
+            }
+            chatState.attachedFile?.let { file ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("📎 ${file.name}", modifier = Modifier.weight(1f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = RearvyColors.TextPrimary)
+                    IconButton(onClick = { chatViewModel.setAttachedImage(null) }) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove file", tint = RearvyColors.TextSecondary)
                     }
                 }
             }
@@ -530,57 +540,12 @@ fun ChatScreen(
                         expanded = showComposerMenu,
                         onDismissRequest = closeMenu,
                         modifier = Modifier.testTag("composer-menu"),
-                        containerColor = RearvyColors.CardElevated
+                        containerColor = Color.Black,
+                        tonalElevation = 0.dp
                     ) {
-                        ComposerMenuItem("Attach image", onClose = closeMenu) { imagePicker.launch("image/*") }
-                        ComposerMenuItem("Employees", onClose = closeMenu) { showEmployees = true }
-                        for ((label, prefix) in chatToolShortcuts) {
-                            ComposerMenuItem(label, onClose = closeMenu) {
-                                chatViewModel.updateInputText(prefix + chatState.inputText)
-                                if (composerFocus.requestFocus()) keyboardController?.show()
-                            }
-                        }
-                        ComposerMenuItem("Remember", onClose = closeMenu, onClick = onOpenKnowledge)
-                    }
-                    if (showEmployees) {
-                        var employees by remember { mutableStateOf<List<com.rearvy.android.data.model.Coworker>?>(null) }
-                        var unavailable by remember { mutableStateOf(false) }
-                        LaunchedEffect(chatViewModel) {
-                            try {
-                                employees = chatViewModel.chatEmployees()
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                unavailable = true
-                            }
-                        }
-                        val close = { showEmployees = false }
-                        fun insert(prefix: String) {
-                            chatViewModel.updateInputText(prefix + chatState.inputText)
-                            if (composerFocus.requestFocus()) keyboardController?.show()
-                        }
-                        DropdownMenu(expanded = true, onDismissRequest = close, containerColor = RearvyColors.CardElevated) {
-                            val roster = employees.orEmpty()
-                            if (roster.isEmpty()) {
-                                val status = when {
-                                    unavailable -> "Roster unavailable"
-                                    employees == null -> "Loading…"
-                                    else -> "No employees yet"
-                                }
-                                DropdownMenuItem(text = { Text(status) }, enabled = false, onClick = {})
-                            }
-                            for (employee in roster) {
-                                val name = employee.name
-                                val duplicate = roster.count { it.name.equals(name, ignoreCase = true) } > 1
-                                val target = if (duplicate || ':' in name || '\n' in name || name.contains(" to ", true)) employee.id else name
-                                ComposerMenuItem(if (duplicate) "$name · ${employee.id.take(8)}" else name, onClose = close) {
-                                    insert("@$target: ")
-                                }
-                            }
-                            if (employeeWorkspace != null) {
-                                ComposerMenuItem("Manage employees", onClose = close) { manageEmployees = true }
-                            }
-                            ComposerMenuItem("Add employee", onClose = close) { insert("/hire ") }
+                        ComposerMenuItem("🖼️", "Attach image", closeMenu) { imagePicker.launch("image/*") }
+                        ComposerMenuItem("📎", "Attach a file", closeMenu) {
+                            filePicker.launch(com.rearvy.android.util.chatFileTypes())
                         }
                     }
                 }
@@ -616,7 +581,7 @@ fun ChatScreen(
                     modifier = Modifier.size(44.dp),
                     enabled = chatState.canPickGif
                 ) {
-                    if (chatState.isLoadingGif) {
+                    if (chatState.isLoadingAttachment) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             color = RearvyColors.TextMuted,
@@ -721,17 +686,16 @@ fun ChatScreen(
 
 }
 
-/**
- * Verbatim match for website/src/components/chat/chat-templates.tsx.
- */
 @Composable
 private fun ComposerMenuItem(
+    emoji: String,
     label: String,
     onClose: () -> Unit,
     onClick: () -> Unit
 ) {
     DropdownMenuItem(
-        text = { Text(label) },
+        leadingIcon = { Text(emoji, fontSize = 18.sp) },
+        text = { Text(label, color = Color.White) },
         onClick = {
             onClose()
             onClick()
@@ -766,10 +730,13 @@ private fun ChatWelcome(
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessageUi,
-    onSavePdf: ((String) -> Unit)? = null,
+    loadVoiceNote: (suspend () -> ByteArray)? = null,
+    onSavePdf: (() -> Unit)? = null,
+    onConfirmStaffing: ((String) -> Unit)? = null,
     startsGroup: Boolean,
     endsGroup: Boolean,
     reactions: ChatReactions?,
+    onReact: (ChatMessageUi, ChatReaction?) -> Unit = { _, _ -> },
     onReply: (ChatMessageUi) -> Unit,
     loadCandles: suspend (String, String) -> MarketCandlesResponse,
     onApproveTool: (String, String) -> Unit
@@ -780,7 +747,18 @@ private fun ChatMessageBubble(
     val canReply = canReact && (isUser || message.role == "assistant")
     val reply by rememberUpdatedState { onReply(message) }
     val haptics = LocalHapticFeedback.current
-    var reaction by remember(reactions, message.savedId) { mutableStateOf(reactions?.get(message.savedId)) }
+    var reaction by remember(reactions, message.savedId, message.userReaction) {
+        mutableStateOf(ChatReaction.fromWire(message.userReaction) ?: reactions?.get(message.savedId))
+    }
+    val assistantReaction = remember(reactions, message.savedId, message.assistantReaction) {
+        val wire = ChatReaction.fromWire(message.assistantReaction)
+        if (wire != null) {
+            reactions?.setAssistant(message.savedId, wire)
+            wire
+        } else {
+            reactions?.getAssistant(message.savedId)
+        }
+    }
     var showReactions by remember { mutableStateOf(false) }
     var swipeOffset by remember { mutableFloatStateOf(0f) }
     val swipeToReply = if (canReply) Modifier.pointerInput(Unit) {
@@ -820,6 +798,7 @@ private fun ChatMessageBubble(
         val updated = chosen.takeUnless { it == reaction }
         reactions?.set(message.savedId, updated)
         reaction = updated
+        onReact(message, updated)
     }
     val shape = RoundedCornerShape(
         topStart = if (!isUser && !startsGroup) 6.dp else 18.dp,
@@ -843,7 +822,7 @@ private fun ChatMessageBubble(
             Surface(
                 modifier = Modifier.widthIn(max = 360.dp)
                     .graphicsLayer { translationX = swipeOffset }
-                    .padding(top = if (reaction == null) 0.dp else ChatReactionBadgeSize - 10.dp),
+                    .padding(top = if (reaction == null && assistantReaction == null) 0.dp else ChatReactionBadgeSize - 10.dp),
                 shape = shape,
                 color = if (isUser) RearvyColors.Muted else MariaIncomingBubbleColor
             ) {
@@ -864,10 +843,15 @@ private fun ChatMessageBubble(
                         message.gifDataUrl?.let { AnimatedChatGif(it, gifModifier) }
                         message.giphyGifId?.let { GiphyChatGif(it, gifModifier) }
                         message.reactionGif?.let { MariaChatReactionGif(it, message.savedId, gifModifier) }
-                        if (message.text.isNotBlank()) {
-                            Text(message.text, color = RearvyColors.TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                        if (loadVoiceNote != null) ChatVoiceNote(loadVoiceNote)
+                        message.localVideo?.let { ChatMotionVideo(it) }
+                        val staffingId = if (!isUser) com.rearvy.android.util.staffingResult(message.text) else null
+                        if (staffingId != null) {
+                            StaffingReply(staffingId, onConfirmStaffing)
+                        } else if (message.text.isNotBlank()) {
+                            Text(if (isUser && message.text.startsWith("Manpower request #")) "Private workspace request" else message.text, color = RearvyColors.TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
                             if (message.role == "assistant" && !message.isStreaming && onSavePdf != null) {
-                                androidx.compose.material3.TextButton(onClick = { onSavePdf(message.text) }) {
+                                androidx.compose.material3.TextButton(onClick = onSavePdf) {
                                     Text("Save PDF", color = RearvyColors.TextSecondary)
                                 }
                             }
@@ -875,6 +859,14 @@ private fun ChatMessageBubble(
                             MariaTypingIndicator()
                         }
                     }
+                }
+            }
+            if (isUser) {
+                assistantReaction?.let { mariaSelected ->
+                    ChatReactionBadge(
+                        mariaSelected,
+                        Modifier.align(Alignment.TopStart).graphicsLayer { translationX = swipeOffset }
+                    )
                 }
             }
             reaction?.let { selected ->

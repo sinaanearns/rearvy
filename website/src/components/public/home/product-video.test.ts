@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { createElement } from "react";
@@ -63,18 +63,30 @@ test("homepage uses shipped demo assets and keeps the stable video anchor", () =
   const source = readFileSync(path.resolve("src/app/ai/page.tsx"), "utf8");
   assert.match(source, /id="ai-video-heading"/);
   assert.match(source, /<ProductVideo/);
-  assert.match(source, /<ProductVideo[\s\S]*?durationLabel="0:30"\s+loop\s+autoPlay\s/);
-  assert.doesNotMatch(source, /Workflow concept · planned orchestration · sample data/);
-  assert.doesNotMatch(source, /Your business,? in motion/i);
-  assert.doesNotMatch(source, /WorkflowExplorer|Pick a task. See the workflow/);
-  assert.match(source, /NEXT_PUBLIC_REARVY_FILM_URL/);
-  assert.ok(statSync(path.resolve("public/media/rearvy-enterprise-film.webp")).size > 5_000);
+  assert.match(source, /durationLabel="0:42"/);
+  assert.doesNotMatch(source, /10x your profit|contact us for a trial|request-trial|rearvy-viewing/i);
+  for (const asset of ["rearvy-maria.mp4", "rearvy-maria-preview.mp4", "rearvy-maria.webp", "rearvy-maria.en.vtt"]) {
+    const version = asset.endsWith(".vtt") ? "" : "?v=devices";
+    assert.ok(source.includes(`"/media/${asset}${version}"`));
+    assert.ok(statSync(path.resolve("public/media", asset)).size > 500);
+  }
 });
 
-test("optional release film has the expected tracks and dimensions", {
-  skip: !existsSync(path.resolve("public/media/rearvy-enterprise-film.mp4")),
-}, () => {
-  const video = readFileSync(path.resolve("public/media/rearvy-enterprise-film.mp4"));
+test("a silent cover leaves the captioned explainer unmuted and ready to play on request", () => {
+  const html = renderToStaticMarkup(createElement(ProductVideo, {
+    src: "/full.mp4", preview: "/preview.mp4", captions: "/en.vtt", title: "Meet Maria", durationLabel: "0:42",
+  }));
+  const videos = html.match(/<video[^>]*>/g);
+  assert.ok(videos && videos.length === 2);
+  assert.match(videos[0], /src="\/full.mp4"/);
+  assert.doesNotMatch(videos[0], /autoPlay|muted|loop/i);
+  assert.match(videos[1], /muted/);
+  assert.match(html, /<track kind="captions" src="\/en.vtt"/);
+  assert.match(html, /Play with sound/);
+});
+
+test("the narrated product film streams inline at 1080p", () => {
+  const video = readFileSync(path.resolve("public/media/rearvy-maria.mp4"));
   assert.equal(video.toString("ascii", 4, 8), "ftyp");
   assert.ok(video.length > 20_000 && video.length < 12_000_000, "1080p film is present and compact");
   const atoms = mp4Atoms(video);
@@ -89,12 +101,20 @@ test("optional release film has the expected tracks and dimensions", {
   assert.ok(version === 0 || version === 1);
   const timescale = video.readUInt32BE(header.data + (version === 1 ? 20 : 12));
   const duration = version === 1 ? Number(video.readBigUInt64BE(header.data + 24)) : video.readUInt32BE(header.data + 16);
-  assert.equal(duration / timescale, 30, "homepage film is exactly 30 seconds");
+  assert.equal(duration / timescale, 42, "duration matches the player");
   const tracks = children.filter(atom => atom.type === "trak");
-  assert.equal(tracks.length, 2, "the film carries its narration track");
-  const track = mp4Atoms(video, tracks[0].data, tracks[0].end).find(atom => atom.type === "tkhd");
+  const byType = new Map(tracks.map(track => {
+    const mdia = mp4Atoms(video, track.data, track.end).find(atom => atom.type === "mdia");
+    assert.ok(mdia);
+    const handler = mp4Atoms(video, mdia.data, mdia.end).find(atom => atom.type === "hdlr");
+    assert.ok(handler);
+    return [video.toString("ascii", handler.data + 8, handler.data + 12), track];
+  }));
+  assert.ok(byType.has("soun"), "includes a narration track");
+  const picture = byType.get("vide");
+  assert.ok(picture);
+  const track = mp4Atoms(video, picture.data, picture.end).find(atom => atom.type === "tkhd");
   assert.ok(track);
   assert.equal(video.readUInt32BE(track.end - 8) / 65536, 1920);
   assert.equal(video.readUInt32BE(track.end - 4) / 65536, 1080);
-  assert.ok(statSync(path.resolve("public/media/rearvy-enterprise-film.webp")).size > 5_000);
 });

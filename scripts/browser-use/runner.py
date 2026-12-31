@@ -35,10 +35,9 @@ NVIDIA_DEEPSEEK_V4_PRO_MODEL = "deepseek-ai/deepseek-v4-pro"
 # Keep the browser fallback on a currently available NVIDIA agentic model.
 # The former meta/llama-3.3-70b-instruct fallback reached end of life and
 # caused browser tasks to fail before the first model response.
-NVIDIA_BROWSER_FALLBACK_MODEL = "deepseek-ai/deepseek-v4-flash-0731"
+NVIDIA_BROWSER_FALLBACK_MODEL = "qwen/qwen4-35b-a3b"
 NVIDIA_MODEL_KEY_ENV_VARS = {
     NVIDIA_DEEPSEEK_V4_PRO_MODEL: "NVIDIA_DEEPSEEK_API_KEY",
-    NVIDIA_BROWSER_FALLBACK_MODEL: "NVIDIA_DEEPSEEK_API_KEY",
     "z-ai/glm-5.1": "NVIDIA_GLM_API_KEY",
     "moonshotai/kimi-k2.6": "NVIDIA_KIMI_API_KEY",
     "stepfun-ai/step-3.7-flash": "NVIDIA_STEP_API_KEY",
@@ -398,6 +397,8 @@ NVIDIA_NON_TOOL_MODEL_PREFIXES = (
     "stepfun-ai/",
 )
 RETIRED_NVIDIA_BROWSER_MODELS = frozenset({
+    "deepseek-ai/deepseek-v4-flash-0731",
+    "nvidia/nemotron-3-super-120b-a12b",
     "meta/llama-3.3-70b-instruct",
 })
 

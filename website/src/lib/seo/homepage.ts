@@ -1,9 +1,8 @@
 import { getConfiguredAppOrigin } from "@/lib/utils/url";
 
-export const HOMEPAGE_TITLE =
-  "Rearvy Labs | AI, Glims, MyAICrm & Unified Platforms";
+export const LABS_TITLE = "Rearvy Rearvy Labs";
 
-export const HOMEPAGE_DESCRIPTION =
+export const LABS_DESCRIPTION =
   "Welcome to Rearvy Labs, the parent company behind Rearvy AI, Glims social media, MyAICrm, and Rearvy Authentication across one connected ecosystem.";
 
 export const AI_HOMEPAGE_TITLE =
@@ -12,8 +11,11 @@ export const AI_HOMEPAGE_TITLE =
 export const AI_HOMEPAGE_DESCRIPTION =
   "Meet Maria, Rearvy's personal AI assistant. Get help with everyday tasks across your phone, computer and connected apps, and get alerts when work needs you.";
 
+export const HOMEPAGE_TITLE = AI_HOMEPAGE_TITLE;
+export const HOMEPAGE_DESCRIPTION = AI_HOMEPAGE_DESCRIPTION;
+
 // Change only when homepage content or structured data changes, not on every build.
-export const HOMEPAGE_UPDATED_AT = "2026-12-01";
+export const HOMEPAGE_UPDATED_AT = "2026-12-30";
 
 export function getHomepageStructuredData() {
   const origin = getConfiguredAppOrigin();

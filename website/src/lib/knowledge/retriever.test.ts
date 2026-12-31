@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cosineSimilarity, rankKnowledgeByKeywords } from "./retriever";
+import { embeddingModel } from "./embedder";
+import { cosineSimilarity, rankKnowledgeByKeywords, retrieveKnowledge } from "./retriever";
 
 test("keyword retrieval ranks relevant documents and keeps the top-five bound", () => {
   const chunks = ["unrelated holiday", "revenue", "revenue profit margin", ...Array(8).fill("profit")].map((text, index) => ({
@@ -24,4 +25,17 @@ test("cosineSimilarity computes correct vector alignment", () => {
 
 test("cosineSimilarity returns 0 for different dimensions", () => {
   assert.equal(cosineSimilarity([1, 2], [1, 2, 3]), 0);
+});
+
+test("legacy vectors use keywords even when their dimensions match the current model", async () => {
+  const docs = [
+    { id: "legacy", text: "unrelated", embedding: [1, 0] },
+    { id: "keyword", text: "invoice", embedding: [0, 1] },
+    { id: "current", text: "billing", embedding: [1, 0], embeddingModel: embeddingModel() },
+  ].map(chunk => ({ data: () => ({ ...chunk, userId: "alice" }) }));
+  const db = {
+    collection: () => ({ where: () => ({ limit: () => ({ get: async () => ({ docs }) }) }) }),
+  } as unknown as NonNullable<Parameters<typeof retrieveKnowledge>[0]["db"]>;
+  const results = await retrieveKnowledge({ userId: "alice", query: "invoice", db, embed: async () => [1, 0] });
+  assert.deepEqual(results.map(result => result.chunk.id).sort(), ["current", "keyword"]);
 });

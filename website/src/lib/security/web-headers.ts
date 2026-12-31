@@ -34,7 +34,7 @@ export function getWebSecurityHeaders({
   return {
     "Content-Security-Policy": isSocialApp
       ? `${cspValue}; media-src 'self' blob: https:`
-      : cspValue,
+      : `${cspValue}; media-src 'self' blob:`,
     "X-Frame-Options": "SAMEORIGIN",
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
     "X-Content-Type-Options": "nosniff",

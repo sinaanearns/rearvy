@@ -104,6 +104,7 @@ type DesktopDictationBridge = {
 declare global {
   interface Window {
     electron?: {
+      chatProvider?: import("@/lib/chat/desktop-provider").ProviderRequest;
       partnerApps?: import("@/lib/partner-apps/browser-session").DesktopPartnerAppsBridge;
       voicePermissions?: Pick<import("@/lib/desktop/voice-permissions").DesktopVoicePermissionBridge, "get" | "selectMicrophone" | "openSetup" | "openAudioSettings" | "onChange"> & Partial<Pick<import("@/lib/desktop/voice-permissions").DesktopVoicePermissionBridge, "set" | "preferences" | "complete">>;
       computerUse?: import("@/lib/computer-use/contracts").ComputerUseBridge;
@@ -187,6 +188,10 @@ declare global {
         openExternal: (url: string) => Promise<{ ok: true }>;
         revealInFolder: (filePath: string) => Promise<{ ok: true }>;
         captureScreen: () => Promise<string | null>;
+        transcribeOffline?: (bytes: Uint8Array) => Promise<string>;
+        readDocument?: (bytes: Uint8Array) => Promise<string>;
+        deviceFact?: (kind: import("@/lib/desktop/windows-intent").DeviceFact) => Promise<string>;
+        renderVoiceNote?: (text: string) => Promise<Uint8Array | null>;
         openDevTools?: () => Promise<{ success: boolean }>;
       };
       updater?: {

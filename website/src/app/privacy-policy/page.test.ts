@@ -14,7 +14,7 @@ import { publicFooterLinksFor, REARVY_PLATFORMS } from "@/lib/rearvy-labs/catalo
 import AiPage from "../ai/page";
 import GlimsPage from "../glims/page";
 import CrmPage from "../myaicrm/page";
-import HomePage from "../page";
+import LabsPage from "../labs/page";
 import ComingSoonPage from "../coming-soon/page";
 
 test("privacy contents link to each section and retain the policy's existing controls anchors", () => {
@@ -82,7 +82,7 @@ test("website notice excludes AI collection and app-specific notices explain the
 });
 
 test("product landing pages link to their own privacy policies", async () => {
-  for (const [Page, slug] of [[AiPage, "rearvy-ai"], [GlimsPage, "glims"], [CrmPage, "myaicrm"], [HomePage, "rearvy-labs"]] as const) {
+  for (const [Page, slug] of [[AiPage, "rearvy-ai"], [GlimsPage, "glims"], [CrmPage, "myaicrm"], [LabsPage, "rearvy-labs"]] as const) {
     const html = renderToStaticMarkup(createElement(Page));
     assert.ok(html.includes(`href="/privacy-policy/${slug}"`), slug);
     assert.equal(publicFooterLinksFor(slug).find(({ label }) => label === "Privacy")?.href, `/privacy-policy/${slug}`);

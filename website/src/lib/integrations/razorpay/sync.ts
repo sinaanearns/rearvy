@@ -1,7 +1,8 @@
 import { Firestore } from "firebase-admin/firestore";
 import { COLLECTIONS } from "@/lib/firebase/schema";
 import { safeDocId } from "@/lib/firebase/doc-utils";
-import { encrypt } from "@/lib/utils/encryption";
+import { partnerConfig, redeem, type Grant } from "@/lib/integrations/chat-oauth";
+import { encrypt, decrypt } from "@/lib/utils/encryption";
 
 const RAZORPAY_API_BASE = "https://api.razorpay.com/v1";
 const MAX_PAGE_SIZE = 100;
@@ -33,6 +34,7 @@ type RazorpayPaymentsResponse = {
 };
 
 type StoredIntegration = {
+  user_id:string; provider:string; access_token_enc:string; token_iv:string;
   last_synced_at?: Date | string | { toDate?: () => Date } | null;
   sync_cursor?: Record<string, unknown> | null;
 };
@@ -200,11 +202,11 @@ function normalizeRazorpayPaymentsResponse(
   };
 }
 
-async function razorpayRequest(path: string) {
+async function razorpayRequest(path: string, authorization: string) {
   const response = await fetch(`${RAZORPAY_API_BASE}${path}`, {
     method: "GET",
     headers: {
-      Authorization: toAuthHeader(),
+      Authorization: authorization,
       "Content-Type": "application/json",
     },
     cache: "no-store",
@@ -220,7 +222,7 @@ async function razorpayRequest(path: string) {
   return response.json().catch(() => null) as Promise<unknown>;
 }
 
-async function fetchAllPayments(params: { from: number; to: number }) {
+async function fetchAllPayments(params: { authorization:string; from: number; to: number }) {
   const payments: RazorpayApiPayment[] = [];
   let skip = 0;
 
@@ -233,7 +235,7 @@ async function fetchAllPayments(params: { from: number; to: number }) {
     });
 
     const response = normalizeRazorpayPaymentsResponse(
-      await razorpayRequest(`/payments?${query.toString()}`)
+      await razorpayRequest(`/payments?${query.toString()}`, params.authorization)
     );
     const items = Array.isArray(response.items) ? response.items : [];
 
@@ -337,19 +339,13 @@ export async function runFullSync(
   userId: string,
   integrationId: string
 ): Promise<RazorpaySyncResult> {
-  if (!isRazorpayCollectionsConfigured()) {
-    throw new Error(
-      "Razorpay integration is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET."
-    );
-  }
-
   const integrationRef = adminDb
     .collection(COLLECTIONS.INTEGRATIONS)
     .doc(integrationId);
   const integrationSnapshot = await integrationRef.get();
   const integration = integrationSnapshot.data() as StoredIntegration | undefined;
 
-  if (!integration) {
+  if (!integration || integration.user_id!==userId || integration.provider!=="razorpay") {
     throw new Error("Razorpay integration not found for sync.");
   }
 
@@ -360,7 +356,24 @@ export async function runFullSync(
   );
   const fromDate = lastSyncedAt || backfillStart;
 
+  let authorization:string;
+  if (integration.sync_cursor?.credential_mode==="oauth") {
+    let grant=JSON.parse(decrypt(integration.access_token_enc,integration.token_iv)) as Grant;
+    if (grant.expires && grant.expires<Date.now()+30000) {
+      const client=partnerConfig("razorpay",process.env);
+      if(!client || !grant.refresh) throw Error("Reconnect Razorpay.");
+      grant=await redeem("razorpay",process.env,client,"","",undefined,grant);
+      const {encrypted,iv}=encrypt(JSON.stringify(grant));
+      await integrationRef.update({access_token_enc:encrypted,token_iv:iv});
+    }
+    authorization="Bearer "+grant.access;
+  } else {
+    if (integration.sync_cursor?.credential_mode !== "env") throw Error("Reconnect Razorpay.");
+    if (!isRazorpayCollectionsConfigured()) throw Error("Razorpay collections are not configured.");
+    authorization=toAuthHeader();
+  }
   const payments = await fetchAllPayments({
+    authorization,
     from: toUnixSeconds(fromDate),
     to: toUnixSeconds(now),
   });
@@ -396,7 +409,7 @@ export async function runFullSync(
       last_synced_at: syncedAt,
       sync_cursor: {
         ...(integration.sync_cursor || {}),
-        credential_mode: "env",
+        credential_mode: integration.sync_cursor?.credential_mode ?? "env",
         backfill_days: getBackfillDays(),
         ...(latestSourceDate
           ? { last_payment_created_at: latestSourceDate }

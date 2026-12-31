@@ -27,6 +27,7 @@ export interface KnowledgeChunk {
   visibility?: "owner" | "staff" | "public";
   projectId: string | null;
   text: string;
+  embeddingModel?: string;
   embedding: number[]; // Vector representation
   chunkIndex: number;
 }

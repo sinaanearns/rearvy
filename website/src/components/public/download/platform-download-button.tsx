@@ -82,22 +82,20 @@ type PlatformDownloadButtonProps = {
   className?: string;
 };
 
-function MobileDownloadOptions({ androidIsPrimary }: { androidIsPrimary: boolean }) {
-  const optionClass = `${outlinePillClass} min-h-11 px-4 text-sm`;
-
+function WindowsMark() {
   return (
-    <div className="flex flex-wrap justify-center gap-2" aria-label="Mobile apps" role="group">
-      {!androidIsPrimary && (
-        <a href={androidDownloadPath} className={optionClass}>
-          <Smartphone className="size-4" aria-hidden />
-          Android
-        </a>
-      )}
-      <span className={`${optionClass} cursor-default text-white/75`}>
-        <Lock className="size-4" aria-hidden />
-        iPhone and iPad · Coming soon
-      </span>
-    </div>
+    <svg viewBox="0 0 16 16" className="size-4 shrink-0" fill="currentColor" aria-hidden="true">
+      <path d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z" />
+    </svg>
+  );
+}
+
+function AppleMobileComingSoon() {
+  return (
+    <span className={`${outlinePillClass} min-h-11 cursor-default px-4 text-sm text-white/75`}>
+      <Lock className="size-4" aria-hidden />
+      iPhone and iPad · Coming soon
+    </span>
   );
 }
 
@@ -150,7 +148,7 @@ export function PlatformDownloadButton({
         data-platform={offer.primary.platform}
         className={[`${solidPillClass} min-h-12 w-full px-6 text-[15px]`, className].filter(Boolean).join(" ")}
       >
-        <Lock className="h-4 w-4" aria-hidden />
+        {offer.primary.platform === "windows" && <WindowsMark />}
         Download for {offer.primary.label}
         <span className="sr-only">. Requires a Rearvy business account.</span>
       </a>
@@ -159,19 +157,19 @@ export function PlatformDownloadButton({
 
   const heroPillClass = `${solidPillClass} min-h-[52px] px-7 text-[17px]`;
   const androidIsPrimary = showMobileOptions && platform === "android";
-  const mobileOptions = showMobileOptions ? <MobileDownloadOptions androidIsPrimary={androidIsPrimary} /> : null;
+  const androidDownload = showMobileOptions && (
+    <a href={androidDownloadPath} className={heroPillClass}>
+      <Smartphone className="size-4" aria-hidden />
+      Download for Android
+    </a>
+  );
 
   if (offer.kind === "web") {
     const [windows, mac] = offer.installers;
 
     return (
       <div className={["flex flex-col items-center gap-3.5", className].filter(Boolean).join(" ")}>
-        {androidIsPrimary && (
-          <a href={androidDownloadPath} className={heroPillClass}>
-            <Smartphone className="size-4" aria-hidden />
-            Get it on Google Play
-          </a>
-        )}
+        {androidIsPrimary && androidDownload}
         <Link href={REARVY_WEB_APP_PATH} className={androidIsPrimary ? `${outlinePillClass} min-h-11 px-4 text-sm` : heroPillClass}>
           Open Rearvy on the web
           <ChevronRight className="h-4 w-4" aria-hidden />
@@ -187,23 +185,27 @@ export function PlatformDownloadButton({
             ". macOS is coming soon."
           )}
         </p>
-        {mobileOptions}
+        {!androidIsPrimary && androidDownload}
+        {showMobileOptions && <AppleMobileComingSoon />}
       </div>
     );
   }
 
   return (
     <div className={["flex flex-col items-center gap-3.5", className].filter(Boolean).join(" ")}>
-      <a href={offer.primary.href} download data-platform={offer.primary.platform} className={heroPillClass}>
-        <Lock className="h-4 w-4" aria-hidden />
-        Download for {offer.primary.label}
-      </a>
+      <div className="flex flex-wrap justify-center gap-3">
+        <a href={offer.primary.href} download data-platform={offer.primary.platform} className={heroPillClass}>
+          {offer.primary.platform === "windows" && <WindowsMark />}
+          Download for {offer.primary.label}
+        </a>
+        {androidDownload}
+      </div>
       {offer.alternate && (
         <p className="text-sm text-white/85">
           Also available for <InstallerLink installer={offer.alternate}>{offer.alternate.label}</InstallerLink>
         </p>
       )}
-      {mobileOptions}
+      {showMobileOptions && <AppleMobileComingSoon />}
     </div>
   );
 }

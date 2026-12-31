@@ -1,3 +1,4 @@
+import { serviceIds, slug } from "../integrations/chat-services.ts";
 /**
  * Packaged UI keeps capture and native IPC on the device. These account and
  * provider services run on the hosted backend, where their credentials live.
@@ -6,10 +7,18 @@
 const CLOUD_SERVICE_ORIGIN = "https://www.rearvy.com";
 
 const EDGE_SERVICE_PATHS = new Set([
+  "/api/manpower",
   "/api/dashboard/projects",
   "/api/assistant/alerts",
   "/api/integrations/connected",
+  ...serviceIds.map(id => "/api/integrations/" + slug(id) + "/connect"),
+  "/api/integrations/google/confirm",
+  "/api/integrations/google/remove",
+  "/api/cloud-computer/sessions/:path*",
+  "/api/browser/sessions/:sessionId(cc_[A-Za-z0-9_-]+)",
   "/api/integrations/claude",
+  "/api/ai/usage",
+  "/api/chat/voice-notes/:chatId/:messageId",
 ]);
 
 const CLOUD_SERVICE_PATHS = [
@@ -18,7 +27,6 @@ const CLOUD_SERVICE_PATHS = [
   "/api/chat",
   "/api/dashboard/chats/:path*",
   "/api/ai/enhance-prompt",
-  "/api/ai/usage",
   "/api/reminders/:path*",
   "/api/integrations/:path*",
   "/api/connectors/:path*",

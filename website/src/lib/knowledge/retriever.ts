@@ -1,6 +1,6 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { COLLECTIONS } from "@/lib/firebase/schema";
-import { getEmbedding } from "./embedder";
+import { embeddingModel, getEmbedding } from "./embedder";
 import type { KnowledgeChunk } from "./types";
 import { createServerLogger } from "@/lib/server-logger";
 import { readLocalAIConfig } from "@/lib/ai/local-ai";
@@ -111,14 +111,27 @@ export async function retrieveKnowledge(params: {
     return rankKnowledgeByKeywords(chunks, query, limit);
   }
 
+  const model = embeddingModel();
+  // Untagged chunks predate the 3.5 migration. Equal dimensions alone
+  // do not imply that vectors occupy the same embedding space.
+  const compatible: KnowledgeChunk[] = [];
+  const legacy: KnowledgeChunk[] = [];
+  for (const chunk of chunks) {
+    const source = chunk.embeddingModel ?? "nvidia/nemotron-3-embed-1b";
+    if (source === model) compatible.push(chunk);
+    else legacy.push(chunk);
+  }
+  if (!compatible.length) return rankKnowledgeByKeywords(chunks, query, limit);
+
   const queryVector = await (params.embed ?? getEmbedding)(query, "query");
   if (!queryVector) {
     log.warn("Query embedding is unavailable. Using scoped keyword retrieval.");
     return rankKnowledgeByKeywords(chunks, query, limit);
   }
 
-  const results: RetrievalResult[] = chunks
+  const results: RetrievalResult[] = compatible
     .map((chunk) => ({ chunk, similarity: cosineSimilarity(queryVector, chunk.embedding) }))
+    .concat(rankKnowledgeByKeywords(legacy, query, limit))
     .sort((a, b) => b.similarity - a.similarity);
 
   // Return top K matches

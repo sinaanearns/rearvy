@@ -150,14 +150,37 @@ function shouldPreferIncomingMessage(
   return true;
 }
 
+function mergePersistedMetadata(
+  existing: IncomingMessage,
+  incoming: IncomingMessage
+): IncomingMessage {
+  const existingRecord = existing as Record<string, unknown>;
+  const incomingRecord = incoming as Record<string, unknown>;
+  const existingMeta = isRecord(existingRecord.metadata) ? existingRecord.metadata : null;
+  const incomingMeta = isRecord(incomingRecord.metadata) ? incomingRecord.metadata : null;
+
+  if (!existingMeta && !incomingMeta) {
+    return incoming;
+  }
+
+  return {
+    ...incoming,
+    metadata: {
+      ...(existingMeta ?? {}),
+      ...(incomingMeta ?? {}),
+    },
+  } as IncomingMessage;
+}
+
 function mergePersistedToolInput(
   existing: IncomingMessage,
   incoming: IncomingMessage
 ) {
+  const incomingWithMeta = mergePersistedMetadata(existing, incoming);
   const existingParts = Array.isArray(existing.parts) ? existing.parts : [];
-  const incomingParts = Array.isArray(incoming.parts) ? incoming.parts : [];
+  const incomingParts = Array.isArray(incomingWithMeta.parts) ? incomingWithMeta.parts : [];
   if (existingParts.length === 0 || incomingParts.length === 0) {
-    return incoming;
+    return incomingWithMeta;
   }
 
   const inputByToolCallId = new Map<string, unknown>();
@@ -173,7 +196,7 @@ function mergePersistedToolInput(
   }
 
   if (inputByToolCallId.size === 0) {
-    return incoming;
+    return incomingWithMeta;
   }
 
   let changed = false;
@@ -200,10 +223,10 @@ function mergePersistedToolInput(
 
   return changed
     ? {
-        ...incoming,
+        ...incomingWithMeta,
         parts: mergedParts,
       }
-    : incoming;
+    : incomingWithMeta;
 }
 
 // Each streamed step is saved as its own assistant document, while the client

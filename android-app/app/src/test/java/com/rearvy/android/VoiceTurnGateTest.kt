@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceTurnGateTest {
+    @Test fun delayedPollsDoNotJoinIsolatedClicks() {
+        val gate = VoiceTurnGate()
+        for (i in 1L..3L) assertFalse(gate.done(i * 500, 0.2f))
+        assertFalse(gate.heardSpeech)
+    }
+
+    @Test fun wordStartingAtSilenceDeadlineCanFinish() {
+        val gate = VoiceTurnGate()
+        for (ms in 60L..9900L step 60) assertFalse(gate.done(ms, 0f))
+        for (ms in 9960L..10080L step 60) assertFalse(gate.done(ms, 0.1f))
+        assertTrue(gate.heardSpeech)
+        assertTrue(gate.done(11180, 0f))
+    }
+
+    @Test fun isolatedLateNoiseHasBoundedGracePeriod() {
+        val gate = VoiceTurnGate()
+        assertFalse(gate.done(9990, 0.1f))
+        assertTrue(gate.done(10300, 0f))
+        assertFalse(gate.heardSpeech)
+    }
+
     @Test fun sustainedSpeechDoesNotBecomeItsOwnNoiseFloor() {
         val gate = VoiceTurnGate()
         // Four seconds of connected words without a quiet gap between syllables.

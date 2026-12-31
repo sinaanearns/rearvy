@@ -1,7 +1,70 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Play } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Pause, Play } from "lucide-react";
+
+/** A separate silent clip keeps the full film and its narration behind a user gesture. */
+function MotionCover({ src }: { src: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !window.IntersectionObserver) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = false;
+
+    function sync() {
+      if (!video) return;
+      if (paused || reduced.matches || !visible || document.hidden) {
+        video.pause();
+      } else {
+        video.play().catch(() => {
+          // An autoplay restriction should leave the static poster usable.
+          if (video.paused) setReady(false);
+        });
+      }
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+    observer.observe(video);
+    reduced.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      observer.disconnect();
+      reduced.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+      video.pause();
+    };
+  }, [paused]);
+
+  return (
+    <>
+      <video
+        ref={ref}
+        src={src}
+        muted loop playsInline preload="none" aria-hidden="true"
+        onPlaying={() => setReady(true)}
+        onError={() => setReady(false)}
+        className={`pointer-events-none absolute inset-0 h-full w-full motion-reduce:hidden ${ready ? "" : "opacity-0"}`}
+      />
+      {ready && (
+        <button
+          type="button"
+          aria-label={paused ? "Resume preview" : "Pause preview"}
+          onClick={() => setPaused(!paused)}
+          className="absolute bottom-2 right-2 sm:bottom-3 sm:right-3 z-10 grid size-11 place-items-center rounded-full bg-black/65 text-white hover:bg-black/85 motion-reduce:hidden"
+        >
+          {paused ? <Play size={18} aria-hidden /> : <Pause size={18} aria-hidden />}
+        </button>
+      )}
+    </>
+  );
+}
 
 type PlaybackState = "cover" | "playing" | "failed";
 
@@ -9,11 +72,13 @@ type PlaybackState = "cover" | "playing" | "failed";
  * Defaults to a click-to-play preview. Autoplay is muted and keeps native
  * controls available so visitors can pause or manually start blocked playback.
  */
-export function ProductVideo({ src, title, durationLabel, poster, description, loop = false, autoPlay = false }: {
+export function ProductVideo({ src, title, durationLabel, poster, preview, captions, description, loop = false, autoPlay = false }: {
   src: string;
   title: string;
   durationLabel: string;
   poster?: string;
+  preview?: string;
+  captions?: string;
   description?: string;
   loop?: boolean;
   autoPlay?: boolean;
@@ -57,18 +122,22 @@ export function ProductVideo({ src, title, durationLabel, poster, description, l
         playsInline
         aria-label={description ? `${title}. ${description}` : title}
         onError={() => setState("failed")}
-      />
+      >
+        {captions && <track kind="captions" src={captions} srcLang="en" label="English" />}
+      </video>
+
+      {state === "cover" && preview && <MotionCover src={preview} />}
 
       {state === "cover" ? (
         <button
           type="button"
           onClick={play}
           aria-label={`Play ${title} · ${durationLabel}`}
-          className={`group absolute inset-0 flex items-end justify-center pb-5 text-white focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white sm:pb-8 ${poster ? "bg-gradient-to-t from-black/70 via-transparent to-transparent" : "bg-[radial-gradient(70%_70%_at_50%_40%,rgba(88,96,210,0.55),transparent_70%),linear-gradient(180deg,#1b1d36,#0b0b12)]"}`}
+          className={`group absolute inset-0 flex items-end justify-start p-2 text-white sm:justify-center focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white sm:pb-8 ${poster ? "bg-gradient-to-t from-black/70 via-transparent to-transparent" : "bg-[radial-gradient(70%_70%_at_50%_40%,rgba(88,96,210,0.55),transparent_70%),linear-gradient(180deg,#1b1d36,#0b0b12)]"}`}
         >
-          <span className="flex items-center gap-3 rounded-full bg-white px-5 py-3 text-[#0b0b0f] shadow-[0_18px_44px_rgba(10,12,40,0.45)] transition duration-150 group-hover:scale-105 group-active:scale-95">
+          <span className="flex min-h-11 items-center gap-2 rounded-full bg-white px-3 py-2 sm:gap-3 sm:px-5 sm:py-3 text-[#0b0b0f] shadow-[0_18px_44px_rgba(10,12,40,0.45)] transition duration-150 group-hover:scale-105 group-active:scale-95">
             <Play className="h-4 w-4 fill-current" aria-hidden />
-            <span className="text-[14px] font-semibold sm:text-[16px]">Watch demo <span className="text-black/55">· {durationLabel}</span></span>
+            <span className="text-[13px] font-semibold sm:text-[16px]">{preview ? "Play with sound" : "Watch demo"} <span className="text-black/55">· {durationLabel}</span></span>
           </span>
         </button>
       ) : null}

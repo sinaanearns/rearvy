@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { setOAuthSessionCookies } from "@/lib/integrations/oauth-session";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth } from "@/lib/firebase/middleware";
 import { createServerLogger } from "@/lib/server-logger";
@@ -22,16 +24,19 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const state = randomBytes(32).toString("hex");
   const params = new URLSearchParams({
     client_id: clientId,
     response_type: "code",
     owner: "user",
     redirect_uri: redirectUri,
-    state: user.uid,
+    state,
   });
 
   const authUrl = `https://api.notion.com/v1/oauth/authorize?${params.toString()}`;
 
   log.info("Redirecting user to Notion OAuth.", { userId: user.uid });
-  return NextResponse.redirect(authUrl);
+  const response = request.headers.get("accept")?.includes("application/json") ? NextResponse.json({url:authUrl}) : NextResponse.redirect(authUrl);
+  setOAuthSessionCookies(response,"notion_oauth",state,user.uid);
+  return response;
 }

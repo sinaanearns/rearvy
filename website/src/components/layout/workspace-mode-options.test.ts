@@ -19,6 +19,7 @@ test("offers Chat and Apps as the topbar workspace modes", () => {
 test("marks Apps active inside the approved Apps catalog", () => {
   assert.equal(getActiveWorkspaceMode("/apps", null), "apps");
   assert.equal(getActiveWorkspaceMode("/apps", "anything"), "apps");
+  assert.equal(getActiveWorkspaceMode("/apps/glims", null), "apps");
 });
 
 test("marks Chat active on chat routes", () => {

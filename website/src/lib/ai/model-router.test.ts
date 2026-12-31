@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GROQ_FREE_MODEL, providerOutputBudget } from "./free-cloud.ts";
+import { GROQ_FREE_MODEL, GROQ_VISION_MODEL, providerOutputBudget } from "./free-cloud.ts";
 import {
   buildModelProviderConfigs,
   buildProviderOptionsForRoute,
@@ -32,8 +32,16 @@ test("free cloud profile selects Groq and never uses local or Mistral fallbacks"
     const providers = buildModelProviderConfigs({ settings: { providerModels: { groq: "paid-model", openrouter: "paid-model" } } });
     assert.deepEqual(providers.map(p => p.id), ["groq", "nvidia", "openrouter"]);
     assert.equal(selectModelRouteCandidate(providers).providerModel, GROQ_FREE_MODEL);
-    assert.equal(selectModelRouteCandidate(providers, { task: "deep_business_reasoning", routingMode: "quality" }).provider?.id, "groq");
+    assert.equal(selectModelRouteCandidate(providers, { task: "deep_business_reasoning", routingMode: "quality" }).providerModel, NVIDIA_NEMOTRON_ULTRA_REASONING_MODEL);
     assert.equal(selectModelRouteCandidate(providers, { hasImageInput: true }).provider?.id, "nvidia");
+    const desktop = buildModelProviderConfigs({ isDesktopApp: true });
+    assert.equal(selectModelRouteCandidate(providers, {
+      hasImageInput: true, excludeProviderIds: ["nvidia"],
+    }).providerModel, GROQ_VISION_MODEL);
+    const vision = selectModelRouteCandidate(desktop, { hasImageInput: true, task: "screen_analysis" });
+    assert.equal(vision.providerModel, GROQ_VISION_MODEL);
+    assert.equal(buildProviderOptionsForRoute({ providerId: "groq", providerModel: GROQ_VISION_MODEL }), undefined);
+    assert.equal(selectModelRouteCandidate(desktop, {hasImageInput: true, excludeProviderIds: ["groq"]}).provider?.id, "nvidia");
     const fallback = selectModelRouteCandidate(providers, { excludeProviderIds: ["groq"] });
     assert.equal(fallback.provider?.id, "nvidia");
     assert.equal(selectModelRouteCandidate(providers, { excludeProviderIds: ["groq", "nvidia", "openrouter"] }).provider, null);
@@ -275,11 +283,11 @@ test("defaults each NVIDIA situation to its production specialist", () => {
     );
     assert.equal(
       nvidia?.taskModels?.route_selection,
-      NVIDIA_NEMOTRON_LIGHTNING_REASONING_MODEL
+      "qwen/qwen4-35b-a3b"
     );
     assert.equal(
       nvidia?.taskModels?.workflow_reasoning,
-      NVIDIA_NEMOTRON_SUPER_REASONING_MODEL
+      "qwen/qwen4-35b-a3b"
     );
     assert.equal(
       nvidia?.taskModels?.deep_business_reasoning,
@@ -321,17 +329,17 @@ test("defaults NVIDIA structured routing to an active model, ignoring retired en
 
     assert.equal(
       nvidia?.taskModels?.route_selection,
-      NVIDIA_NEMOTRON_LIGHTNING_REASONING_MODEL
+      "qwen/qwen4-35b-a3b"
     );
     assert.equal(
       nvidia?.taskModels?.json_classification,
-      NVIDIA_NEMOTRON_LIGHTNING_REASONING_MODEL
+      "qwen/qwen4-35b-a3b"
     );
     process.env.NVIDIA_ROUTER_MODEL = NVIDIA_STEP_3_7_FLASH_MODEL;
     process.env.NVIDIA_JSON_MODEL = NVIDIA_STEP_3_7_FLASH_MODEL;
     const configured = buildModelProviderConfigs().find(candidate => candidate.id === "nvidia");
-    assert.equal(configured?.taskModels?.route_selection, NVIDIA_NEMOTRON_LIGHTNING_REASONING_MODEL);
-    assert.equal(configured?.taskModels?.json_classification, NVIDIA_NEMOTRON_LIGHTNING_REASONING_MODEL);
+    assert.equal(configured?.taskModels?.route_selection, "qwen/qwen4-35b-a3b");
+    assert.equal(configured?.taskModels?.json_classification, "qwen/qwen4-35b-a3b");
     assert.equal(configured?.taskModelCandidates?.chat_assistant?.includes(NVIDIA_STEP_3_7_FLASH_MODEL), false);
   } finally {
     if (previousKey === undefined) {
@@ -521,6 +529,12 @@ test("skips unconfigured providers without throwing", () => {
   assert.ok(route.decision.unavailableReason);
 });
 
+test("a generic upstream rejection only retries when model fallback is allowed", () => {
+  const error = new Error("Provider returned error");
+  assert.equal(isRetryableAIError(error, true), true);
+  assert.equal(isRetryableAIError(error, false), false);
+});
+
 test("requires vision capability for image input", () => {
   const route = selectModelRouteCandidate(
     [
@@ -537,16 +551,16 @@ test("requires vision capability for image input", () => {
   assert.equal(route.providerModel, "nvidia-vision");
 });
 
-test("keeps software development requests in general assistant chat", () => {
+test("routes software development requests to the coding specialist", () => {
   assert.equal(
     inferAIProviderTask({
       text: "Debug this TypeScript API endpoint and add unit tests",
     }),
-    "chat_assistant"
+    "coding"
   );
   assert.equal(
     inferAIProviderTask({ text: "Refactor this React component" }),
-    "chat_assistant"
+    "coding"
   );
   assert.equal(
     inferAIProviderTask({ text: "How should we react to declining revenue?" }),
@@ -709,4 +723,25 @@ test("falls back to OpenRouter free tier when NVIDIA is excluded or unavailable"
 
   assert.equal(route.provider?.id, "openrouter");
   assert.equal(route.providerModel, "nvidia/nemotron-3.5-lightning:free");
+});
+
+test("NVIDIA ignores retired coding overrides and falls back to a tool-capable model", () => {
+  const previous = process.env;
+  try {
+    process.env = { ...previous, NVIDIA_CODING_MODEL: "deepseek-ai/deepseek-v4-flash-0731",
+      NVIDIA_API_KEY: "test", LOCAL_AI_ONLY: "0" };
+    const providers = buildModelProviderConfigs();
+    const request = { task: "coding", providerId: "nvidia", requiredCapabilities: ["tools"] } as const;
+    const options = { ...request, requiredCapabilities: [...request.requiredCapabilities] };
+    const primary = selectModelRouteCandidate(providers, options);
+    assert.equal(primary.providerModel, "qwen/qwen4-35b-a3b");
+    const fallback = selectModelRouteCandidate(providers, {
+      ...options, excludeProviderModels: { nvidia: ["qwen/qwen4-35b-a3b"] },
+    });
+    assert.equal(fallback.providerModel, NVIDIA_NEMOTRON_LIGHTNING_REASONING_MODEL);
+    assert.equal(isRetryableAIError({ statusCode: 403 }, true), true);
+    assert.equal(isRetryableAIError({ statusCode: 403 }, false), false);
+  } finally {
+    process.env = previous;
+  }
 });

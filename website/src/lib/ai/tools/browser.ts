@@ -35,8 +35,8 @@ async function reportBrowserSession(
 
 
 export function runBrowserTask(ctx: ToolContext) {
-  void ctx;
   return tool({
+    needsApproval: Boolean(ctx.chatId && !ctx.missionId),
     description:
       "Run an autonomous browser task using Rearvy's Firecrawl cloud browser or local browser runtime. " +
       "Firecrawl is the default and provides a live browser session with a view URL. " +

@@ -384,7 +384,7 @@ async function refreshMicrosoftAccessToken(options: {
   return parseMicrosoftTokenRefreshData(await tokenRes.json().catch(() => null));
 }
 
-async function getMicrosoftGraphAccessToken(db: Firestore, integrationId: string, integration: Integration) {
+export async function getMicrosoftGraphAccessToken(db: Firestore, integrationId: string, integration: Integration) {
   const refreshIv = integration.sync_cursor?.refresh_iv as string | undefined;
   const accessTokenEnc = integration.access_token_enc;
   const refreshTokenEnc = integration.refresh_token_enc;

@@ -162,6 +162,7 @@ export function getLocalVoiceFailureMessage(errorOrCode?: unknown) {
     return "Sign in to use Rearvy voice input.";
   }
 
+  if (code === "offline_failed") return "Windows dictation failed. Check your installed speech language and microphone access.";
   return "Could not transcribe audio.";
 }
 
@@ -314,6 +315,12 @@ export async function probeLocalVoiceService(options: {
   }
 }
 
+export const offlineSpeechKey = "rearvy.windows.offlineSpeech";
+export function isWindowsOfflineSpeech() {
+  return typeof window !== "undefined" && !!window.electron?.system?.transcribeOffline &&
+    (window.navigator.onLine === false || window.localStorage.getItem(offlineSpeechKey) === "1");
+}
+
 export async function transcribeWithLocalVoice(
   blob: Blob,
   metadata: LocalVoiceDebugMetadata,
@@ -322,10 +329,12 @@ export async function transcribeWithLocalVoice(
     getIdToken?: () => Promise<string | null>;
     fetcher?: typeof fetch;
     sampleRate?: number;
+    offline?: boolean;
     signal?: AbortSignal;
   } = {}
 ) {
-  const prepared = await prepareAudioForTranscription(blob, metadata, options.sampleRate);
+  const offline = options.offline ?? isWindowsOfflineSpeech();
+  const prepared = await prepareAudioForTranscription(blob, metadata, offline ? 16000 : options.sampleRate);
   const uploadBlob = prepared.blob;
   const uploadMetadata = prepared.metadata;
   if (!uploadBlob.size) {
@@ -334,6 +343,19 @@ export async function transcribeWithLocalVoice(
     });
   }
 
+  if (offline) {
+    try {
+      const recognize = window.electron?.system?.transcribeOffline;
+      if (!recognize || !/^audio\/(x-)?wav$/.test(uploadBlob.type)) throw Error("Offline speech unavailable");
+      options.signal?.throwIfAborted();
+      const result = await recognize(new Uint8Array(await uploadBlob.arrayBuffer()));
+      options.signal?.throwIfAborted();
+      return result.trim();
+    } catch (detail) {
+      options.signal?.throwIfAborted();
+      throw new LocalVoiceTranscriptionError(getLocalVoiceFailureMessage("offline_failed"), "offline_failed", { detail });
+    }
+  }
   const localApiPort = await resolveLocalVoiceApiPort(options.localApiPort ?? metadata.localApiPort);
   const endpoint = "/api/audio/transcribe";
   const requestMetadata = sanitizeLocalVoiceMetadata({

@@ -1,5 +1,8 @@
+import "../download/android-chat.css";
+import "../download/desktop-computer.css";
+import { DeviceCards } from "@/components/public/download/everywhere-section";
+import { isMacInstallerPublished } from "@/lib/utils/desktop-release";
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
@@ -14,7 +17,6 @@ import { SkyFinalBand, SkyFooter } from "@/components/public/sky/sky-closing";
 import { SkyFeatureSection, type SkyFeature } from "@/components/public/sky/sky-feature-section";
 import { SkyNav } from "@/components/public/sky/sky-nav";
 import {
-  CONTACT_SALES_HREF,
   skyGlassPillClass,
   skySectionHeadingClass,
   skySolidPillClass,
@@ -24,6 +26,7 @@ import {
   PUBLIC_SKY_NAV_LINKS,
 } from "@/lib/rearvy-labs/catalog";
 import {
+  getHomepageStructuredData,
   AI_HOMEPAGE_DESCRIPTION,
   AI_HOMEPAGE_TITLE,
 } from "@/lib/seo/homepage";
@@ -58,13 +61,13 @@ export const metadata: Metadata = {
     "AI for service businesses",
   ],
   alternates: {
-    canonical: "/ai",
+    canonical: "/",
   },
   robots: { index: true, follow: true },
   openGraph: {
     title: AI_HOMEPAGE_TITLE,
     description: AI_HOMEPAGE_DESCRIPTION,
-    url: "/ai",
+    url: "/",
     type: "website",
     images: [
       {
@@ -102,7 +105,7 @@ function SectionIntro({ id, title, children }: { id: string; title: ReactNode; c
 function AiHomeHero() {
   return (
     <section aria-labelledby="ai-hero-heading" data-tone="noon" className="rearvy-sky rearvy-sky-hero">
-      <SkyNav links={PUBLIC_SKY_NAV_LINKS} />
+      <SkyNav links={PUBLIC_SKY_NAV_LINKS} logoHref="/labs" />
 
       <div className="relative mx-auto flex max-w-[1180px] flex-col items-center px-5 pt-32 text-center sm:px-8 sm:pt-40">
         <p className="mb-5 text-sm font-medium text-white/90">Rearvy AI · A Rearvy Labs Platform</p>
@@ -159,41 +162,23 @@ function FeaturesSection() {
 function ProductDemoSection() {
   return (
     <section aria-labelledby="ai-video-heading" className="px-5 py-20 sm:px-8 sm:py-24">
-      <SectionIntro id="ai-video-heading" title="Built with the world&apos;s businesses">
-        We keep customising Rearvy around your business until it can do every employee&apos;s job.
+      <SectionIntro id="ai-video-heading" title="Meet Maria, your AI assistant">
+        Ask Maria on your phone to get you ready for a client call. Watch Rearvy’s cloud computer
+        check Calendar, Gmail and Drive on your desktop, then review the brief and draft reply in chat.
       </SectionIntro>
 
-      <div className="mx-auto mt-12 grid max-w-[1180px] items-center gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:gap-8">
-        <Link
-          href="/request-trial"
-          className="mx-auto block w-full max-w-[420px] overflow-hidden rounded-[28px] shadow-[0_24px_80px_rgba(24,28,96,0.35)] ring-1 ring-white/20 transition-transform duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white lg:max-w-none"
-        >
-          <Image
-            src="/marketing/rearvy-enterprise-10x-poster.png"
-            alt="Rearvy for enterprise: train your agents, 10X your profit. The superintelligence platform that learns your business and puts autonomous agents to work around the clock. Contact us for a trial."
-            width={1080}
-            height={1350}
-            sizes="(min-width: 1024px) 380px, 420px"
-            className="h-auto w-full"
-          />
-        </Link>
-
-        <div data-tone="dusk" className="rearvy-sky rearvy-sky-panel min-w-0 p-3 sm:p-4">
-          {process.env.NEXT_PUBLIC_REARVY_FILM_URL ? (
-            <ProductVideo
-              src={process.env.NEXT_PUBLIC_REARVY_FILM_URL}
-              poster="/media/rearvy-enterprise-film.webp?v=4"
-              title="Rearvy: built around your business"
-              durationLabel="0:30"
-              loop
-              autoPlay
-              description="Narrated motion film: every business works differently. Rearvy works with companies across the USA, the Netherlands, Saudi Arabia, the UAE, India and many more, and each one teaches us how their business runs. We keep customizing Rearvy around each business until it can do the job of every employee, with an AI agent for every role and an AI assistant for the CEO."
-            />
-          ) : (
-            <Image src="/media/rearvy-enterprise-film.webp" alt="Rearvy for business" width={1920} height={1080} className="h-auto w-full" />
-          )}
-        </div>
+      <div className="mx-auto mt-10 max-w-[1100px] overflow-hidden rounded-[14px] ring-1 ring-white/15">
+        <ProductVideo
+          src="/media/rearvy-maria.mp4?v=devices"
+          poster="/media/rearvy-maria.webp?v=devices"
+          preview="/media/rearvy-maria-preview.mp4?v=devices"
+          captions="/media/rearvy-maria.en.vtt"
+          title="Meet Maria, your AI assistant"
+          durationLabel="0:42"
+          description="Animated demo with sample data. You ask Maria on your phone. On desktop, the cloud computer beside Rearvy Chat checks Calendar, Gmail and Drive. You review a brief, edit the follow-up and send it."
+        />
       </div>
+      <DeviceCards macAvailable={isMacInstallerPublished()} />
     </section>
   );
 }
@@ -201,6 +186,12 @@ function ProductDemoSection() {
 export default function RearvyAiHomePage() {
   return (
     <main className="rearvy-sky-page min-h-screen text-white selection:bg-[#b9a7ff] selection:text-black">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(getHomepageStructuredData()).replace(/</g, "\\u003c"),
+        }}
+      />
       <AiHomeHero />
       <ProductDemoSection />
       <EnterpriseIndustries headingId="ai-enterprise-heading" />
@@ -228,8 +219,8 @@ export default function RearvyAiHomePage() {
         subtitle="Built for Individual, Business, and Enterprise teams — or bundled inside the Rearvy Labs Plan across every Rearvy app."
       >
         <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
-          <a href={CONTACT_SALES_HREF} className={`${skySolidPillClass} ${heroPillClass} w-full max-w-[320px] sm:w-auto`}>
-            Contact us for a trial
+          <a href="/contact" className={`${skySolidPillClass} ${heroPillClass} w-full max-w-[320px] sm:w-auto`}>
+            Contact sales
             <ChevronRight className="h-4 w-4" aria-hidden />
           </a>
         </div>

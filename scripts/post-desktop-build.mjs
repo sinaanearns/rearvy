@@ -25,7 +25,7 @@ const downloadsTargets = [
   path.join(rootDir, "public", "downloads"),
 ];
 const RELEASE_OWNER = "sinaanearns";
-const RELEASE_REPO = "rearvy-desktop-releases";
+const RELEASE_REPO = "rearvy";
 const desktopPackageJson = JSON.parse(fs.readFileSync(path.join(rootDir, "desktop-app", "package.json"), "utf8"));
 const { version } = assertDesktopReleaseVersions(rootDir);
 const platform = process.env.REARVY_DESKTOP_PLATFORM === "mac" ? "mac" : "windows";
