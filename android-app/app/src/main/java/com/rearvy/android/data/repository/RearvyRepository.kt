@@ -207,7 +207,8 @@ class RearvyRepository(private val api: RearvyApiClient) {
         giphyGifOnly: Boolean = false,
         giphyGifTitle: String? = null,
         mariaFamiliarity: String? = null,
-        historyReactions: List<String?> = emptyList()
+        historyReactions: List<String?> = emptyList(),
+        onBackgroundAnswer: (String) -> Unit = {}
     ): Flow<ChatStreamEvent> {
         val payload = api.buildUserMessagesPayload(history, userMessage, imageBase64DataUrl, latestUserMessageId, historyReactions)
         return api.streamChat(
@@ -221,7 +222,8 @@ class RearvyRepository(private val api: RearvyApiClient) {
             giphyGifId = giphyGifId,
             giphyGifOnly = giphyGifOnly,
             giphyGifTitle = giphyGifTitle,
-            mariaFamiliarity = mariaFamiliarity
+            mariaFamiliarity = mariaFamiliarity,
+            onBackgroundAnswer = onBackgroundAnswer
         )
     }
 

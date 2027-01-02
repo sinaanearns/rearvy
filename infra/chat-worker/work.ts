@@ -1,15 +1,19 @@
+import {recallBatch} from "./recall.ts";
 import {flightResearch, groupQuote, integerCalculation} from "./execution.ts";
 import {marketSymbol, marketOutcome} from "./market-report.ts";
 import {pdfPrompt} from "./chat-tools.ts";
 import {edgeChatUsage} from "./chat-usage.ts";
+import {AnswerQueue} from "./answers.ts";
 
 type Row = {id:string, updated_at:string, [field:string]: unknown};
 type Cursor = Iterable<{value:string}>;
 interface Storage {
+  setAlarm(at:number):Promise<void>;
   sql: {exec(query:string, ...params:string[]): Cursor};
   transactionSync<T>(callback:()=>T):T;
 }
 interface Model {
+  run(model:string,input:{text:string[]}):Promise<{data?:number[][]}>;
   run(model:string, input:{messages:{role:string,content:string}[],max_tokens:number}):Promise<{response?:unknown}>;
 }
 const subscriptionRequired = "Connect the desktop research helper to use your ChatGPT subscription.";
@@ -42,6 +46,8 @@ export function workRoute(path:string) {
 
 // One SQLite-backed Durable Object per verified Firebase UID. No public service binding.
 export class AccountWork {
+  private answers:AnswerQueue;
+  async alarm(){await this.answers.alarm();}
   private storage:Storage;
   private ai:Model;
   private busy=false;
@@ -50,6 +56,7 @@ export class AccountWork {
     this.accountId=state.id.toString();
     this.storage=state.storage;
     this.ai=env.AI;
+    this.answers=new AnswerQueue(this.storage,this.ai,()=>{this.dailyChatUsage("POST");});
     this.storage.sql.exec("CREATE TABLE IF NOT EXISTS records(kind TEXT, id TEXT, value TEXT NOT NULL, PRIMARY KEY(kind,id))");
   }
   private list(kind:string) {
@@ -255,6 +262,8 @@ export class AccountWork {
   async fetch(req:Request) {
     try {
       const path=new URL(req.url).pathname;
+      if(path==="/internal/recall-batch" && req.method==="POST")return await recallBatch(req,this.ai,this.storage);
+      if(path==="/internal/answers")return await this.answers.handle(req);
       if (path === "/internal/daily-chat-usage" && (req.method === "GET" || req.method === "POST")) {
         return this.dailyChatUsage(req.method);
       }

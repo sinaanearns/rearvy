@@ -147,11 +147,11 @@ test("Rearvy Labs homepage links to Rearvy AI, Glims, MyAICrm, Rearvy Auth, and 
 
   const aiHtml = renderToStaticMarkup(createElement(AiHomePage));
   assert.match(aiHtml, /Your personal AI assistant/);
+  assert.ok(!aiHtml.includes('href="/coming-soon?plan=rearvy-labs"'), "Labs bundle belongs on /labs only");
   for (const href of [
     "/coming-soon?plan=individual",
     "/coming-soon?plan=business",
     "/coming-soon?plan=enterprise",
-    "/coming-soon?plan=rearvy-labs",
   ]) {
     assert.ok(aiHtml.includes(`href="${href}"`), `missing link on /ai: ${href}`);
   }

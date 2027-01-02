@@ -22,6 +22,13 @@ import java.util.concurrent.TimeUnit
 internal data class GiphyResult(val id: String, val title: String, val preview: String?, val media: String?)
 internal data class GiphyPage(val items: List<GiphyResult>, val next: Int?)
 
+internal class GifRequestFailure(status: Int?) : IOException(when (status) {
+    null -> "Check your connection and retry."
+    401, 403 -> "GIF access unavailable."
+    429 -> "GIF limit reached. Try later."
+    else -> "Couldn’t load GIFs. Retry"
+})
+
 internal object GiphyCatalog {
     val available = BuildConfig.GIPHY_API_KEY.isNotEmpty()
     private val api = "https://api.giphy.com/v1/gifs".toHttpUrl()
@@ -54,13 +61,13 @@ internal object GiphyCatalog {
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                continuation.resumeWith(Result.failure(IOException("Couldn’t load GIFs.")))
+                continuation.resumeWith(Result.failure(GifRequestFailure(null)))
             }
 
             override fun onResponse(call: Call, response: Response) {
                 continuation.resumeWith(runCatching {
                     response.use {
-                        if (!it.isSuccessful) throw IOException("Couldn’t load GIFs.")
+                        if (!it.isSuccessful) throw GifRequestFailure(it.code)
                         val body = it.body ?: throw IOException("GIPHY returned an empty response.")
                         Json.parseToJsonElement(body.string()) as JsonObject
                     }

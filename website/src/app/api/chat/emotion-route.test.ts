@@ -132,6 +132,11 @@ function createMockFirestore() {
     collections,
     ensureCollection,
     collection: (name: string) => ({
+      add: async (data: StoredDoc) => {
+        const ref = makeDocRef(name);
+        await ref.set(data);
+        return ref;
+      },
       doc: (docId?: string) => makeDocRef(name, docId),
       where: (field: string, op: string, value: unknown) => makeQuery(name, [{ field, op, value }]),
       orderBy: (field: string, direction = "asc") => makeQuery(name, [], { field, direction }),
@@ -399,4 +404,51 @@ test("POST /api/chat injects mood prompt, strips [[react:...]], persists assista
 
   const savedUser2 = db.ensureCollection(COLLECTIONS.MESSAGES).get(userMsg2Id);
   assert.equal((savedUser2?.metadata as Record<string, unknown> | undefined)?.assistantReaction, undefined);
+});
+
+test("a fresh private chat sends previous work to the model without copying it into stored user text", async t => {
+  const db = createMockFirestore();
+  const original = { ...process.env };
+  for (const key of ["NVIDIA_API_KEY", "AI_ROUTER_MODE", "FREE_CLOUD_AI_ENABLED", "MEMPALACE_ENABLED"]) {
+    t.after(() => {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    });
+  }
+  process.env.NVIDIA_API_KEY = "nvapi-test-key";
+  process.env.AI_ROUTER_MODE = "heuristic";
+  process.env.FREE_CLOUD_AI_ENABLED = "false";
+  process.env.MEMPALACE_ENABLED = "false";
+  const uid = "history-owner";
+  await db.collection(COLLECTIONS.CHATS).doc("prior").set({
+    user_id: uid, title: "Client demo", updated_at: "2026-12-01T08:00:00Z",
+  });
+  await db.collection(COLLECTIONS.MESSAGES).doc("old-request").set({
+    chat_id: "prior", role: "user", content: "Draft a demo for the Halcyon client", created_at: "2026-12-01T07:58:00Z",
+  });
+  await db.collection(COLLECTIONS.MESSAGES).doc("old-reply").set({
+    chat_id: "prior", role: "assistant", content: "The draft needs an opening scene", created_at: "2026-12-01T07:59:00Z",
+  });
+  t.mock.method(adminAuth, "verifyIdToken", async () => ({ uid }) as DecodedIdToken);
+  t.mock.method(adminDb, "collection", db.collection as unknown as typeof adminDb.collection);
+  t.mock.method(adminDb, "batch", db.batch as unknown as typeof adminDb.batch);
+  t.mock.method(adminDb, "runTransaction", db.runTransaction as unknown as typeof adminDb.runTransaction);
+  const captured: Array<{role:string; content:unknown}> = [];
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (!String(input).includes("/chat/completions")) return new Response(null,{status:404});
+    captured.push(...JSON.parse(String(init?.body)).messages);
+    return buildOpenAIStreamResponse("The demo needs an opening scene.");
+  });
+  const text = "What were we working on earlier?";
+  const response = await POST(new NextRequest("http://localhost/api/chat", {
+    method: "POST", headers: { Authorization: "Bearer fixture", "Content-Type":"application/json" },
+    body: JSON.stringify({messages:[{id:"new-request",role:"user",parts:[{type:"text",text}]}]}),
+  }));
+  assert.equal(response.status,200);
+  await response.text();
+  const user = JSON.stringify(captured.filter(m=>m.role==="user"));
+  assert.match(user,/Halcyon/);
+  assert.match(user,/opening scene/);
+  assert.doesNotMatch(JSON.stringify(captured.filter(m=>m.role==="system")),/Halcyon/);
+  assert.equal(db.ensureCollection(COLLECTIONS.MESSAGES).get("new-request")?.content,text);
 });

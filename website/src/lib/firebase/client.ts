@@ -4,7 +4,6 @@ import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 
 const defaultFirebaseConfig = {
-  apiKey: "replace-with-your-firebase-api-key",
   authDomain: "demo-rearvy-dev.firebaseapp.com",
   projectId: "demo-rearvy-dev",
   storageBucket: "demo-rearvy-dev.firebasestorage.app",
@@ -102,9 +101,7 @@ function resolveAuthDomain() {
 }
 
 const firebaseConfig = {
-  apiKey:
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() ||
-    defaultFirebaseConfig.apiKey,
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim(),
   authDomain: resolveAuthDomain(),
   projectId:
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() ||

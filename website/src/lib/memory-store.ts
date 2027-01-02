@@ -1,5 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { createHash } from "node:crypto";
+import { introducedName, personalName } from "./chat/personal-name";
+import { preferenceSlot } from "./chat/preferences";
 import type { MemoryType } from "@/types/database";
 import { COLLECTIONS } from "@/lib/firebase/schema";
 import { hasCredentialLikeText, redactSensitiveMemoryText } from "@/lib/sensitive-memory";
@@ -214,6 +216,13 @@ export function extractAutoMemoryCandidate(
   // Secrets belong in the encrypted credential store, never conversational memory.
   if (hasCredentialLikeText(normalized) || redactSensitiveMemoryText(normalized) !== normalized) return null;
   // A contact in a one-off command is not a lasting fact about the owner.
+  const name = introducedName(normalized);
+  if (preferenceSlot(normalized)) {
+    return {content:condenseMemoryText(normalized),memoryType:"preference",importance:9,tags:["preference"]};
+  }
+  if (name) {
+    return { content: "My name is " + name, memoryType: "context", importance: 10, tags: ["identity", "name"] };
+  }
   if (/^(?:please\s+)?(?:can you\s+|could you\s+)?(?:send|email|call|schedule|book|find|search|research|open|visit|log in|sign in)\b/i.test(normalized)) {
     return null;
   }
@@ -320,6 +329,25 @@ export function extractAutoMemoryCandidate(
   return null;
 }
 
+function nameMemoryId(userId: string, projectId?: string | null) {
+  const key = ["personal-name", userId, projectId ?? null];
+  return "memory_" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
+}
+
+/** Name recall must still work when the general candidate window is full. */
+export async function recallName(db: Firestore, userId: string, projectId?: string | null) {
+  const collection = db.collection(COLLECTIONS.MEMORIES);
+  for (const scope of projectId ? [projectId, null] : [null]) {
+    const note = (await collection.doc(nameMemoryId(userId, scope)).get()).data();
+    if (note?.user_id !== userId || !note.is_active || !sameProjectScope(note.project_id, scope)) continue;
+    const name = personalName([note], null, null, scope);
+    if (name) return name;
+  }
+  // Earlier releases stored introductions under content-based or random IDs.
+  const snapshot = await readPromptMemoryCandidates(db, userId, { fresh: true });
+  return personalName(snapshot.docs.map(doc => doc.data()), null, null, projectId);
+}
+
 export async function saveMemoryRecord({
   adminDb,
   userId,
@@ -345,13 +373,18 @@ export async function saveMemoryRecord({
   const normalizedContent = normalizeMemoryContent(trimmedContent);
   const incomingTags = mergeTags([], tags);
   const collection = adminDb.collection(COLLECTIONS.MEMORIES);
-  const id = `memory_${createHash("sha256").update(JSON.stringify([userId, projectId ?? null, normalizedContent])).digest("hex")}`;
+  // A correction replaces the current name in the same account/project.
+  const isName = incomingTags.includes("identity") && !!introducedName(trimmedContent);
+  const slot = memoryType === "preference" && preferenceSlot(trimmedContent);
+  const id = isName ? nameMemoryId(userId, projectId) :
+    slot ? "memory_" + createHash("sha256").update(JSON.stringify(["preference",userId,projectId ?? null,slot])).digest("hex") :
+    "memory_" + createHash("sha256").update(JSON.stringify([userId, projectId ?? null, normalizedContent])).digest("hex");
   const docRef = collection.doc(id);
   const saved = await adminDb.runTransaction(async (transaction) => {
     const current = await transaction.get(docRef);
     // Match old random-ID records without downloading every memory. Legacy
     // case variants are left for the reviewable cleanup, rather than a full scan.
-    const legacy = current.exists ? null : await transaction.get(
+    const legacy = current.exists || isName ? null : await transaction.get(
       collection.where("user_id", "==", userId).where("content", "==", trimmedContent).limit(20)
     );
     const existingDoc = current.exists ? current : legacy?.docs.find((doc) => {
@@ -359,6 +392,12 @@ export async function saveMemoryRecord({
       return data.is_active !== false && sameProjectScope(data.project_id, projectId);
     });
     const timestamp = new Date().toISOString();
+    if (existingDoc && (isName || slot) && (slot
+      ? existingDoc.data()?.content?.toLowerCase() !== trimmedContent.toLowerCase()
+      : existingDoc.data()?.content !== trimmedContent)) {
+      transaction.set(docRef, { content: trimmedContent, is_active: true, updated_at: timestamp }, { merge: true });
+      return { id, created: false };
+    }
     if (existingDoc) {
       const existing = existingDoc.data() as StoredMemoryRecord;
       const mergedTags = mergeTags(existing.tags, incomingTags);

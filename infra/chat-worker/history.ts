@@ -128,8 +128,16 @@ export class History {
     return {chat: this.summary(await this.owned(id))};
   }
 
-  async save(previous: Doc | null, question: string, answer: string, turn: string, projectId?: string, recording?: string) {
-    const id = previous ? idOf(previous) : "edge_" + crypto.randomUUID();
+  async hasTurn(id:string,turn:string) {
+    await this.owned(id);
+    if (!validId(turn)) return false;
+    const doc = await this.request<Doc>("/chats/"+id+"/text_turns/"+turn);
+    return idOf(doc)===turn;
+  }
+
+  async save(previous: Doc | null, question: string, answer: string, turn: string, projectId?: string, recording?: string, newChatId?:string) {
+    const id = previous ? idOf(previous) : newChatId ?? "edge_" + crypto.randomUUID();
+    if(!validId(id)) throw new HistoryError(400);
     const name = root + "/chats/" + id;
     const chat = previous ? {
       transform: {document: name, fieldTransforms: [stamp("updated_at")]},

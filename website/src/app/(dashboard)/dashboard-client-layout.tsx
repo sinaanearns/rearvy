@@ -134,6 +134,7 @@ export function DashboardClientLayout({
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
+  const loginTarget = user ? null : pathname;
 
   useEffect(() => {
     if (authLoading) return;
@@ -143,7 +144,7 @@ export function DashboardClientLayout({
       // in flight. This is especially important in the Electron renderer,
       // where Firebase persistence can resolve after the route transition.
       setDashboardLoading(false);
-      const target = pathname || "/chat";
+      const target = loginTarget || "/chat";
       router.replace(`/login?redirect=${encodeURIComponent(target)}`);
       return;
     }
@@ -212,7 +213,7 @@ export function DashboardClientLayout({
       },
       onSettled: () => setDashboardLoading(false),
     });
-  }, [user, authLoading, router, pathname]);
+  }, [user, authLoading, router, loginTarget]);
 
   if (authLoading || dashboardLoading) {
     return <DashboardLoadingScreen />;

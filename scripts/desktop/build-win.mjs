@@ -494,6 +494,9 @@ export async function regenerateBlockmap(filePath) {
 }
 
 async function buildDesktopWebsiteBundle() {
+  await run(process.execPath, ["scripts/verify-desktop-firebase.cjs"], {
+    cwd: path.join(rootDir, "website"),
+  });
   const nextDir = path.join(rootDir, "website", ".next");
   if (path.relative(path.join(rootDir, "website"), nextDir).startsWith("..")) {
     throw new Error(`Refusing to clean unexpected Next build path: ${nextDir}`);

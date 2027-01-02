@@ -4,12 +4,12 @@ export const publishedQuotes = [
     "name": "Singapore",
     "url": "https://sgbooking.altitudex.com/productList?type=1",
     "details": "Challenge, 2 flights. From SGD 89 with 2 days’ notice, usual SGD 119. Flight duration unverified.",
-    "checked": "2026-12-25T14:49:00.018Z"
+    "checked": "2027-01-01T06:48:35.746Z"
   },
   {
     "name": "Dubai",
-    "url": "https://iflyme.com/en/packages/first-time-flyers",
+    "url": "https://www.iflyme.com/en/packages",
     "details": "Standard, 2 flights, 2 minutes total. AED 179 per person.",
-    "checked": "2026-12-25T14:48:56.391Z"
+    "checked": "2027-01-01T06:48:31.392Z"
   }
 ];

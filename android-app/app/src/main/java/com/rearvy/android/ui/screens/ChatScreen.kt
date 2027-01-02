@@ -847,7 +847,7 @@ private fun ChatMessageBubble(
                         message.localVideo?.let { ChatMotionVideo(it) }
                         val staffingId = if (!isUser) com.rearvy.android.util.staffingResult(message.text) else null
                         if (staffingId != null) {
-                            StaffingReply(staffingId, onConfirmStaffing)
+                            StaffingReply(staffingId, onConfirmStaffing, message.staffingReviewSaved)
                         } else if (message.text.isNotBlank()) {
                             Text(if (isUser && message.text.startsWith("Manpower request #")) "Private workspace request" else message.text, color = RearvyColors.TextPrimary, fontSize = 14.sp, lineHeight = 20.sp)
                             if (message.role == "assistant" && !message.isStreaming && onSavePdf != null) {

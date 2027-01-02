@@ -251,6 +251,15 @@ class RearvyApiClient(
         return json.decodeFromString(raw)
     }
 
+    suspend fun cancelAnswer(id: String) = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject { put("cancelAnswer", id) }
+        val request = Request.Builder().url(endpoint("/api/chat"))
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        executeRaw(request)
+        Unit
+    }
+
     fun streamChat(
         chatId: String?,
         projectId: String?,
@@ -262,7 +271,8 @@ class RearvyApiClient(
         giphyGifId: String? = null,
         giphyGifOnly: Boolean = false,
         giphyGifTitle: String? = null,
-        mariaFamiliarity: String? = null
+        mariaFamiliarity: String? = null,
+        onBackgroundAnswer: (String) -> Unit = {}
     ): Flow<ChatStreamEvent> = callbackFlow {
         val payload = buildJsonObject {
             put("messages", messagesPayload)
@@ -319,6 +329,9 @@ class RearvyApiClient(
                         return
                     }
 
+                    res.header("X-Rearvy-Background")
+                        ?.takeIf { it.matches(Regex("[a-f0-9-]{36}")) }
+                        ?.let(onBackgroundAnswer)
                     val reader = BufferedReader(source)
                     var lastChatId = chatId
                     var voiceNote = false

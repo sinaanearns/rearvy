@@ -54,13 +54,13 @@ export function ChatHistoryMenu({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (refresh=false) => {
     if (!user) return;
     setLoading(true);
     setFailed(false);
     try {
       const token = await user.getIdToken();
-      const response = await fetch(chatApi("/api/dashboard/chats"), { headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(chatApi(refresh ? "/api/dashboard/chats?refresh=1" : "/api/dashboard/chats"), { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error("Could not load chats.");
       setChats(parseChats(await response.json()));
     } catch {
@@ -123,7 +123,7 @@ export function ChatHistoryMenu({
         </div>
         <button
           type="button"
-          onClick={() => void load()}
+          onClick={() => void load(true)}
           disabled={loading}
           aria-label="Refresh history"
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border hover:bg-muted disabled:opacity-60"

@@ -9,6 +9,7 @@
 const Module = require("node:module");
 
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
+process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||= "demo-rearvy-unit-tests";
 
 function createCssProxy() {
   const proxy = new Proxy(

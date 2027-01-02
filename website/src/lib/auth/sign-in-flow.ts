@@ -1,3 +1,8 @@
+/** Firebase can include the server's sentence after the error code. */
+export function isExpiredFirebaseKey(code: string): boolean {
+  return code === "auth/api-key-expired" || code.startsWith("auth/api-key-expired.");
+}
+
 /** Only local app destinations may be used after an authentication attempt. */
 export function resolveAuthRedirect(value: string | null | undefined, fallback = "/chat/new") {
   const candidate = value?.trim();

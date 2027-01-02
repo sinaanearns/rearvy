@@ -25,7 +25,8 @@ async function desktopGoogle(openExternal: (url: string) => Promise<unknown>) {
 }
 
 export function signInWithProvider(provider: FederatedProvider) {
-  if (provider === "google" && typeof window !== "undefined" && window.electron?.system && location.hostname === "127.0.0.1") {
+  if (provider === "google" && typeof window !== "undefined" && window.electron?.system &&
+      (location.hostname === "127.0.0.1" || location.origin === "http://localhost:3000")) {
     return desktopGoogle(window.electron.system.openExternal);
   }
   if (provider === "google") return signInWithPopup(auth, new GoogleAuthProvider());

@@ -66,7 +66,7 @@ const venues = [
 
 // Only fetch public operator pages. Never forward the user's text, cookies or account.
 async function readQuote(url:string, parse:(text:string)=>string|null, signal:AbortSignal) {
-  const result = await fetch(url,{redirect:"manual",signal,headers:{Accept:"text/html"}});
+  const result = await fetch(url,{redirect:"manual",signal,headers:{Accept:"text/html","Accept-Language":"en"}});
   if (!result.ok || !result.body || !result.headers.get("content-type")?.includes("text/html")) {
     await result.body?.cancel();
     throw new Error("Operator page unavailable");
@@ -117,19 +117,37 @@ export async function fetchQuotes() {
   }));
 }
 
+// Calculate only simple, single-size groups from live per-person package prices.
+function groupEstimate(task:string, details:string):string {
+  const numbers = ["zero","one","two","three","four","five","six","seven","eight","nine","ten"];
+  const words = task.toLowerCase().replace(/\b[a-z]+\b/g, word =>
+    numbers.includes(word) ? String(numbers.indexOf(word)) : word);
+  const match = words.match(/\bfor ([1-9]\d?) (?:people|persons|guests|flyers)\b/);
+  if (!match || words.match(/\d+/g)?.length !== 1) return "";
+  const count = Number(match[1]);
+  const rates = [...details.matchAll(/\b(SGD|AED) (\d+)\b/g)];
+  if (!rates.length) return "";
+  const totals = rates.map(([,currency,price]) => currency+" "+Number(price)*count);
+  return "\nEstimate for "+count+" people at the listed rates, in order: "+totals.join(", ")+".";
+}
+
 export async function flightResearch(task:string, timeoutMs = 45000):Promise<Outcome|undefined> {
   if (!/\b(?:research|look up|find|cite|verify|compare|check)\b/i.test(task) || !/\b(?:indoor sky\s*diving|ifly)\b/i.test(task) || !/\b(?:price|prices|pricing|cost|costs)\b/i.test(task)) return;
   const requested = venues.filter(v=>new RegExp("\\b"+v.name+"\\b","i").test(task));
   if (!requested.length) return;
+  // A saved quote can satisfy an explicit estimate request only. Never promote
+  // an offline lookup to a live verification or silently relax freshness.
+  const acceptsSaved = /\b(?:saved|cached|previously published) (?:prices|quotes|rates|estimates) (?:are |is )?(?:ok(?:ay)?|acceptable|fine|allowed)\b/i.test(task) &&
+    !/\b(?:live|today|current|latest|verify|verified|real.time|fresh|not|never|no)\b/i.test(task);
   const quotes = await Promise.all(requested.map(async v=>{
     const source = await liveQuote(v, timeoutMs).catch(()=>null);
     const cached = publishedQuotes.find(p=>p.name===v.name && v.urls.includes(p.url) &&
       Date.parse(p.checked)<=Date.now() && Date.now()-Date.parse(p.checked)<7*86400000);
-    if (!source && cached) return {verified:false,line:v.name+": saved "+cached.checked.slice(0,10)+
-      ", live check unavailable. "+cached.details+"\n"+cached.url};
-    return {verified:!!source, line:v.name+": "+(source ? source.details+"\n"+source.url :
+    if (!source && cached) return {satisfied:acceptsSaved,line:v.name+": saved "+cached.checked.slice(0,10)+
+      ", live check unavailable. "+cached.details+groupEstimate(task,cached.details)+"\n"+cached.url};
+    return {satisfied:!!source, line:v.name+": "+(source ? source.details+groupEstimate(task,source.details)+"\n"+source.url :
       "Price and flight time unverified.\n"+v.urls.join("\n"))};
   }));
-  return {response:quotes.map(q=>q.line).join("\n\n"),failed:quotes.some(q=>!q.verified)};
+  return {response:quotes.map(q=>q.line).join("\n\n"),failed:quotes.some(q=>!q.satisfied)};
 }
 

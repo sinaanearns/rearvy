@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.rearvy.android.RearvyApplication
@@ -17,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 @Composable
-internal fun StaffingReply(id: String, confirm: ((String) -> Unit)?) {
+internal fun StaffingReply(id: String, confirm: ((String) -> Unit)?, reviewSaved: Boolean) {
     val context = LocalContext.current
     val api = (context.applicationContext as RearvyApplication).container.apiClient
     val scope = rememberCoroutineScope()
@@ -104,7 +106,10 @@ internal fun StaffingReply(id: String, confirm: ((String) -> Unit)?) {
         }
         if (confirm != null) TextButton(onClick = { confirm(prompt) }) { Text("Refresh connections") }
     }
-    if (confirm != null && data["confirm"]?.jsonPrimitive?.booleanOrNull == true) {
-        TextButton(onClick = { confirm("/manpower confirm $id") }) { Text("Confirm changes") }
+    if (!reviewSaved && confirm != null && data["confirm"]?.jsonPrimitive?.booleanOrNull == true) {
+        TextButton(
+            modifier = Modifier.testTag("staffing-confirm-$id"),
+            onClick = { confirm("/manpower confirm $id") }
+        ) { Text("Confirm changes") }
     }
 }

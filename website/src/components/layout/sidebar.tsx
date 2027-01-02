@@ -410,14 +410,14 @@ export function Sidebar({
   useEffect(() => {
     let cancelled = false;
 
-    async function loadData() {
+    async function loadData(refresh=false) {
       if (!user) return;
       try {
         const token = await user.getIdToken();
         const headers = { Authorization: `Bearer ${token}` };
         const [projectsRes, chatsRes] = await Promise.all([
           fetch(chatApi("/api/dashboard/projects"), { headers }),
-          fetch(chatApi("/api/dashboard/chats"), { headers }),
+          fetch(chatApi(refresh ? "/api/dashboard/chats?refresh=1" : "/api/dashboard/chats"), { headers }),
         ]);
         const [projectsPayload, chatsPayload] = await Promise.all([
           projectsRes.ok ? readJson(projectsRes) : Promise.resolve(null),
@@ -443,7 +443,7 @@ export function Sidebar({
     }
 
     const handleDataChanged = () => {
-      void loadData();
+      void loadData(true);
     };
     window.addEventListener(SIDEBAR_DATA_CHANGED_EVENT, handleDataChanged);
 

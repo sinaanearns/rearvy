@@ -31,8 +31,9 @@ import { getComputerTaskState } from "@/lib/computer-use/client";
 import { getIdToken } from "@/lib/firebase/auth";
 import { Button } from "@/components/ui/button";
 import { MessageBubble } from "./message-bubble";
-import { MotionStudio, type MotionJob } from "./motion-studio";
-import { motionRequest } from "@/lib/motion/brief";
+import type { MotionJob } from "./motion-studio";
+import { MotionExports } from "./motion-exports";
+import { motionRequest, motionRevision } from "@/lib/motion/brief";
 import { staffingRequest } from "./staffing";
 import { staffingIntent, resultId } from "@/lib/manpower/routing";
 import { ChatInput } from "./chat-input";
@@ -2279,6 +2280,21 @@ export function ChatContainer({
       const hasFiles = normalizedFiles.length > 0;
       if (!trimmedText && !hasFiles) return;
 
+      if (currentMotion && !hasFiles && !pendingQuestion && motionRevision(trimmedText)) {
+        setMotion({...currentMotion,revision:{id:crypto.randomUUID(),text:trimmedText}});
+        setInput("");
+        scrollFollow.resume();
+        requestAnimationFrame(scrollToBottom);
+        return;
+      }
+      if (!pendingQuestion && motionRequest(trimmedText)) {
+        setMotion({ id: crypto.randomUUID(), session: motionSession, text: trimmedText, files: normalizedFiles });
+        setInput("");
+        scrollFollow.resume();
+        requestAnimationFrame(scrollToBottom);
+        return;
+      }
+
       if (desktopProvider(effectiveModel)) {
         if (hasFiles || attachmentText) return void toast.error("Connected models support text only.");
         if (isLoading) return void toast.error("Wait for the current reply to finish.");
@@ -2300,14 +2316,6 @@ export function ChatContainer({
       const fact = !hasFiles && !pendingQuestion && !isLoading && answer && localDeviceIntent(trimmedText);
       if (fact && answer) {
         void answerDeviceQuestion(chatSession.chat, trimmedText, () => answer(fact));
-        setInput("");
-        scrollFollow.resume();
-        requestAnimationFrame(scrollToBottom);
-        return;
-      }
-
-      if (!pendingQuestion && motionRequest(trimmedText)) {
-        setMotion({ id: crypto.randomUUID(), session: motionSession, text: trimmedText, files: normalizedFiles });
         setInput("");
         scrollFollow.resume();
         requestAnimationFrame(scrollToBottom);
@@ -2384,6 +2392,7 @@ export function ChatContainer({
       chatSession,
       isLoading,
       currentComputer,
+      currentMotion,
       pendingQuestion,
       scrollFollow,
       triggerContinueProject,
@@ -2586,9 +2595,7 @@ export function ChatContainer({
                   requestAnimationFrame(scrollToBottom);
                 }}>Review computer use</Button>}
               {inlineSession && <ChatComputer key={inlineSession} existingSession={inlineSession} task="" close={() => setHiddenSession(inlineSession)} />}
-              {currentMotion && (
-                <MotionStudio key={currentMotion.id} job={currentMotion} close={() => setMotion(null)} />
-              )}
+              <MotionExports key={user?.uid} uid={user?.uid} job={currentMotion} close={() => setMotion(null)} />
               {isLoading && messages.length > 0 && messages[messages.length - 1].role === "user" && (
                 <MessageBubble
                   key="pending-assistant"

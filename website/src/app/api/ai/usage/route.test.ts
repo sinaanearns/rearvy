@@ -31,7 +31,7 @@ test("usage API authenticates before reading, isolates owners, does not write, a
     return { doc: (key: string) => ({ key }) };
   }) as unknown as typeof adminDb.collection);
   t.mock.method(adminDb, "runTransaction", (async (fn: (tx: unknown) => Promise<unknown>) => {
-    if (fail) throw new Error("store unavailable");
+    if (fail) throw Object.assign(new Error("8 RESOURCE_EXHAUSTED: Quota exceeded"), { code: 8 });
     return fn({
       getAll: async (...refs: { key: string }[]) => {
         reads++;
@@ -65,6 +65,11 @@ test("usage API authenticates before reading, isolates owners, does not write, a
   const unavailable = await GET(request("owner-a"));
   assert.equal(unavailable.status, 503);
   assert.equal((await unavailable.json()).remaining, undefined);
+  assert.ok(Number(unavailable.headers.get("Retry-After")) > 0);
+  fail = false;
+  assert.equal((await GET(request("owner-a"))).status, 503);
+  assert.equal((await GET(request())).status, 401);
+  assert.equal(reads, 2);
   process.env.FREE_CLOUD_AI_ENABLED = "0";
   const disabled = await GET(request("owner-a"));
   assert.equal((await disabled.json()).status, "unmetered");

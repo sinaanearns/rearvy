@@ -37,9 +37,29 @@ async function cleanupStalePortProcesses() {
 }
 
 (async () => {
-  await cleanupStalePortProcesses();
+  const args = ["."];
+  if (process.argv.includes("--local-3000")) {
+    const { waitForUrl } = require("../lib/website-runtime.cjs");
+    const origin = "http://localhost:3000";
+    const ready = await waitForUrl(origin + "/api/health", 15000, 500, {
+      requireRearvy: true, requireRearvySignature: true,
+    });
+    if (!ready) {
+      log.error("Start Rearvy on port 3000 with npm run dev:web first.");
+      process.exitCode = 1;
+      return;
+    }
+    // Use the same server for the renderer and the localhost Google handoff.
+    // Keep the installed app's profile, single-instance lock and API intact.
+    env.REARVY_DESKTOP_DEV_URL = origin + "/login";
+    env.REARVY_DESKTOP_AUTO_START_WEBSITE = "0";
+    env.REARVY_LOCAL_API_PORT = "4001";
+    args.push("--user-data-dir=" + path.join(require("node:os").homedir(), ".rearvy-dev-3000"));
+  } else {
+    await cleanupStalePortProcesses();
+  }
 
-  const child = spawn(electronPath, ["."], {
+  const child = spawn(electronPath, args, {
     cwd: process.cwd(),
     env,
     stdio: "inherit",

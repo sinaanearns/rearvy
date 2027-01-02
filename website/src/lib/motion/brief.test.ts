@@ -56,3 +56,13 @@ test("groups rapid changes, ignores low differences", () => {
   assert.deepEqual(rhythm([4, 50, 70, 5, 49], 0.5).cuts, [1, 2.5]);
   assert.deepEqual(rhythm([], 0.5), { cuts: [], tempo: 1 });
 });
+
+test("a one-line SaaS brief needs no storyboard or media", () => {
+  const prompt = "Make a SaaS promo for an invoice app";
+  assert.ok(motionRequest(prompt));
+  const b = brief(prompt);
+  assert.equal(b.duration, 15);
+  assert.equal(b.ratio, "16:9");
+  assert.ok(b.mute && !b.loop);
+  assert.equal(brief(prompt + " with voiceover").mute, false);
+});

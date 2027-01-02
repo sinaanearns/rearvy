@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { authSwitchHref, getAppleSignInError, getGoogleSignInError, resolveAuthRedirect } from "./sign-in-flow";
+import { authSwitchHref, getAppleSignInError, getGoogleSignInError, isExpiredFirebaseKey, resolveAuthRedirect } from "./sign-in-flow";
+
+test("Firebase key expiry is distinct from a rejected password or expired user session", () => {
+  assert.equal(isExpiredFirebaseKey("auth/api-key-expired.-please-renew-the-api-key."), true);
+  assert.equal(isExpiredFirebaseKey("auth/api-key-expired"), true);
+  assert.equal(isExpiredFirebaseKey("auth/invalid-credential"), false);
+  assert.equal(isExpiredFirebaseKey("auth/user-token-expired"), false);
+});
 
 test("authentication preserves workspace, billing, and settings destinations", () => {
   for (const path of ["/chat/new", "/payment/checkout", "/settings?tab=apikeys&state=hello%2Fworld", "/business/dashboard"]) {

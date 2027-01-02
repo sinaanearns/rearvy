@@ -2,10 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth } from "@/lib/firebase/middleware";
 import { checkChatRateLimit } from "@/lib/chat/rate-limit";
 import { FreeAllowanceExhaustedError } from "@/lib/chat/free-cloud-gate";
-import { designInput, direct } from "@/lib/motion/director";
+import { AllowanceTimeout, designInput, direct } from "@/lib/motion/director";
 import { narration } from "@/lib/motion/voice";
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 250;
 export async function POST(req: NextRequest) {
   const { user, error } = await requireAuth(req);
   if (error) return error;
@@ -39,6 +39,16 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     if (e instanceof FreeAllowanceExhaustedError)
       return problem(e.message, 429);
+    if (e instanceof AllowanceTimeout)
+      return problem(
+        "The planning service timed out checking AI usage. Retry, or specify a silent promo with numbered scenes, colors, visuals and quoted titles.",
+        503,
+      );
+    if (e instanceof Error && e.message === "Unchanged storyboard")
+      return problem(
+        "The planner repeated the last storyboard. Try a more specific change. No replacement was generated.",
+        422,
+      );
     if (e instanceof Error && e.message.endsWith(" 429"))
       return problem(
         "Design service busy. Wait a minute before trying again.",

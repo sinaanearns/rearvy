@@ -25,7 +25,35 @@ export function textTurns(history: UIMessage[]) {
 }
 
 export const providerFetch: typeof fetch = async (input, init) => {
-  if (typeof input !== "string" || !input.startsWith("rearvy-provider:")) return fetch(input, init);
+  if (typeof input !== "string" || !input.startsWith("rearvy-provider:")) {
+    const response = await fetch(input, init);
+    const id = response.headers.get("X-Rearvy-Background");
+    const signal = init?.signal;
+    if (!id || !signal || !response.body || !/^[a-f0-9-]{36}$/.test(id)) return response;
+    // Only an explicit SDK Stop sends a cancel request. Closing a tab or
+    // losing the network leaves the server-owned answer running.
+    const cancel = () => {
+      void fetch(input, {
+        method:"POST", headers:init?.headers, credentials:init?.credentials,
+        body:JSON.stringify({cancelAnswer:id}),keepalive:true,
+      }).catch(()=>{});
+    };
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort",cancel,{once:true});
+    const reader=response.body.getReader();
+    const cleanup=()=>signal.removeEventListener("abort",cancel);
+    const body=new ReadableStream<Uint8Array>({
+      async pull(controller){
+        try {
+          const part=await reader.read();
+          if(part.done){cleanup();controller.close();}
+          else controller.enqueue(part.value);
+        } catch(error){cleanup();controller.error(error);}
+      },
+      cancel(reason){cleanup();return reader.cancel(reason);},
+    });
+    return new Response(body,{status:response.status,headers:response.headers});
+  }
   const provider = input.slice("rearvy-provider:".length);
   const bridge = window.electron?.chatProvider;
   if (!bridge || (provider !== "claude" && provider !== "chatgpt") || typeof init?.body !== "string")
