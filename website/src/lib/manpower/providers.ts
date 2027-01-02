@@ -4,7 +4,7 @@ import { getValidDriveToken } from "../integrations/google-drive/client";
 import { getMicrosoftGraphAccessToken } from "../integrations/excel/sync";
 import { listAccountDocs } from "../integrations/accounts";
 import { columns, parseSheet } from "./reconcile";
-import { need } from "./domain";
+import { need, StaffingError } from "./domain";
 import type { AdminAction } from "./intent";
 
 export type Link = Extract<AdminAction, { op: "link" }> & {
@@ -87,6 +87,17 @@ export async function openRoster(
       redirect: "error",
       signal: AbortSignal.timeout(20000),
     });
+    if (!excel && response.status === 403) {
+      // Only surface a known reason. Raw Google errors can contain project IDs.
+      const body = await response.json().catch(() => null);
+      const details: unknown = body?.error?.details;
+      if (Array.isArray(details) && details.some((d) => d?.reason === "SERVICE_DISABLED")) {
+        const service = new URL(url).hostname === "sheets.googleapis.com" ? "Sheets" : "Drive";
+        throw new StaffingError(
+          `Enable the Google ${service} API in the connected app's Google Cloud project, then retry.`,
+        );
+      }
+    }
     need(
       response.ok,
       "Spreadsheet access failed (" +

@@ -235,6 +235,11 @@ test("scattered clicks cannot accumulate into a transcript across silent gaps", 
   assert.equal((await transcribe(voice, ai)).text, "Thank you.");
 });
 
+test("three adjacent single-sample clicks do not produce a Whisper hallucination", async () => {
+  const audio = wavRequest(i => i < 960 && i % 320 === 0 ? 32000 : 0);
+  assert.equal((await transcribe(audio, {run: async () => assert.fail("unexpected inference")})).text, "");
+});
+
 test("audio with varying samples reaches transcription", async () => {
   const audio = wavRequest(i => Math.round(300 * Math.sin(i / 10)));
   assert.equal((await transcribe(audio, {run: async () => ({text:" hello "})})).text, "hello");
@@ -634,6 +639,12 @@ test("direct Maria venue comparisons use operator evidence and retain uncertaint
   assert.match(reply, /2 minutes total.*AED 179/);
   assert.match(reply, /https:\/\/(?:www\.)?iflyme\.com/);
   const followUp = "Which of those prices did you verify?";
+  const group = "Compare indoor skydiving in Singapore and Dubai for five people with official prices and flight times";
+  for (const answer of [await chatTools(group, account), await chatTools(followUp, account, group)]) {
+    assert.match(answer, /5 people.*SGD 445.*SGD 595/);
+    assert.match(answer, /5 people.*AED 895/);
+  }
+  assert.doesNotMatch(await chatTools(group + " or 6 people", account), /SGD 445/);
   const conversational = "What are the indoor skydiving prices in Dubai and Singapore?";
   assert.equal(await chatTools(conversational, account), reply);
   assert.match(await chatTools(followUp, account, conversational), /AED 179/);
@@ -643,6 +654,17 @@ test("direct Maria venue comparisons use operator evidence and retain uncertaint
   assert.match(await chatTools(followUp, account, "/run automation Travel"), /can’t verify/);
   offline = true;
   assert.match(await chatTools(query, account), /live check unavailable|flight time unverified/);
+  const {flightResearch} = await import("./execution.ts");
+  const {publishedQuotes} = await import("./published-quotes.ts");
+  const checked = Math.max(...publishedQuotes.map(p => Date.parse(p.checked)));
+  const clock = t.mock.method(Date, "now", () => checked + 1000);
+  const estimate = group + ". Saved prices are acceptable.";
+  const saved = await flightResearch(estimate);
+  assert.equal(saved.failed, false);
+  assert.match(saved.response, /live check unavailable[\s\S]+AED 895/);
+  assert.equal((await flightResearch(estimate + " Verify live.")).failed, true);
+  clock.mock.mockImplementation(() => checked + 8 * 86400000);
+  assert.equal((await flightResearch(estimate)).failed, true);
   assert.equal(await chatTools("Compare coffee prices in Dubai", account), undefined);
   assert.equal(await chatTools("Write a poem about " + query, account), undefined);
 });
@@ -854,4 +876,34 @@ test("emotion mood mirroring, user reaction context note, and Worker reaction ta
   assert.ok(!body.includes("[[react:"), "Worker SSE output must strip [[react:...]] tag");
   assert.match(body, /Keep it respectful\./);
   assert.match(body, /"userMessageReaction":"😡"/);
+  await t.test("complex chat reviews a draft without exposing it to the client", async () => {
+    const payload = JSON.stringify({chatId:"chat-worker-emotion",surface:"chat",
+      messages:[{role:"user",content:"Compare vendors for my business and assess the risks."}]});
+    const calls = [];
+    const allowed = {limit:async()=>({success:true})};
+    const db=new DatabaseSync(":memory:");
+    t.after(()=>db.close());
+    const storage={sql:{exec:(query,...params)=>db.prepare(query).all(...params)},
+      transactionSync:f=>f(),setAlarm:async()=>{}};
+    const AI={run:async(_model,input)=>{
+      calls.push(input);
+      return {response:calls.length===1?"intermediate draft":"reviewed response"};
+    }};
+    const work=new AccountWork({storage,id:"b".repeat(64)},{AI});
+    const result = await emotionWorker.fetch(new Request("https://example.com/api/chat",{
+      method:"POST",body:payload,headers:{"Content-Type":"application/json",
+        "Content-Length":String(Buffer.byteLength(payload)),Authorization:`Bearer ${token}`},
+    }),{FIREBASE_PROJECT_ID:"demo-rearvy-dev",USER_LIMIT:allowed,IP_LIMIT:allowed,SESSION_LIMIT:allowed,
+      AI,WORK:{idFromName:name=>name,get:()=>work}});
+    assert.ok(result.headers.has("X-Rearvy-Background"));
+    assert.equal(calls.length,0);
+    await work.alarm();
+    await work.alarm();
+    const output = await result.text();
+    assert.equal(result.status,200,output);
+    assert.equal(calls.length,2);
+    assert.equal(calls[1].messages.at(-2).content,"intermediate draft");
+    assert.match(output,/reviewed response/);
+    assert.doesNotMatch(output,/intermediate draft/);
+  });
 });

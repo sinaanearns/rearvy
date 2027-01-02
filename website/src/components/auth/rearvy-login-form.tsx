@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/card";
 import { Loader2, LockKeyhole, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { resolveAuthRedirect } from "@/lib/auth/sign-in-flow";
+import { isExpiredFirebaseKey, resolveAuthRedirect } from "@/lib/auth/sign-in-flow";
 import { memberAuthEmail, parseLoginName } from "@/lib/business-accounts/ids";
 import { initializeProfileAfterSignIn } from "@/lib/auth/client-session";
 import { getFederatedSignInError, signInWithProvider, type FederatedProvider } from "@/lib/auth/federated-sign-in";
@@ -145,7 +145,8 @@ export function RearvyLoginForm({
       const destination = redirect;
       // A backgrounded Electron renderer can leave a pending React transition
       // on the login screen after the system browser completes Google sign-in.
-      if (window.electron && window.location.hostname === "127.0.0.1") {
+      if (window.electron && (window.location.hostname === "127.0.0.1" ||
+          window.location.origin === "http://localhost:3000")) {
         window.location.replace(destination);
         return;
       }
@@ -225,8 +226,8 @@ export function RearvyLoginForm({
       return "Firebase is not configured correctly. Check NEXT_PUBLIC_FIREBASE_API_KEY.";
     }
 
-    if (code === "auth/api-key-expired") {
-      return "Firebase API key rejected. Update NEXT_PUBLIC_FIREBASE_API_KEY in your active environment (local and deployment), then restart the app.";
+    if (isExpiredFirebaseKey(code)) {
+      return "This version of Rearvy has an expired sign-in key. Reload the page or update the app. If the problem continues, contact support.";
     }
 
     if (code === "auth/app-not-authorized") {

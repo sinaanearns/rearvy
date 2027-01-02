@@ -117,15 +117,23 @@ Connector planning and MCP execution use the persistent workflow path. Generic
 public research uses the native web tools when no connector is explicitly
 requested, so a missing connector cannot hide an available public-web path.
 
-## 7. Next Iterations
+## 7. Live native execution progress
+
+The compatibility stream at `/api/ai/orchestrate` forwards the claimed plan and
+step transitions after each corresponding task-store write. Starting, approving
+and recovering a native execution use the same request-local reporter. The
+final snapshot supplies missing transitions for blocked steps, replayed tasks
+and connector runs. Each event type is sent at most once per task and step in
+the request. Disconnecting the stream does not cancel a worker or retry a tool.
+Use the explicit cancel action to stop a task.
+
+## 8. Next Iterations
 
 1. Add per-step idempotency keys and immutable receipt records so a retry can
    prove which provider call or external write was recorded before a worker
    disappeared. Native leases, safe recovery, and approval cancellation are
    already enforced by the shared task store.
-2. Add true live progress delivery to the compatibility SSE endpoint
-   `/api/ai/orchestrate`; it now adapts the shared brain, so the legacy planner
-   cannot diverge from the direct execution API.
+2. Extend live progress to the multi-connector orchestrator.
 3. Native web research now persists bounded public source records under the
    execution task and returns them to the existing workflow card. Bind
    synthesis claims to those retrieved URLs and add export formats next.

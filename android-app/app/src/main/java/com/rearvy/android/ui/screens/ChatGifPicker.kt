@@ -48,6 +48,7 @@ import coil.request.ImageRequest
 import com.rearvy.android.R
 import com.rearvy.android.data.model.MariaReactionGif
 import com.rearvy.android.data.network.GiphyCatalog
+import com.rearvy.android.data.network.GifRequestFailure
 import com.rearvy.android.data.network.GiphyResult
 import com.rearvy.android.ui.theme.RearvyColors
 import kotlinx.coroutines.CancellationException
@@ -93,12 +94,12 @@ private fun GiphyGrid(query: String, onSelect: (GiphyResult) -> Unit) {
     var items by remember { mutableStateOf<List<GiphyResult>>(emptyList()) }
     var offset by remember { mutableStateOf<Int?>(0) }
     var nextOffset by remember { mutableStateOf<Int?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
 
     LaunchedEffect(offset, retry) {
         val requested = offset ?: return@LaunchedEffect
-        failed = false
+        failure = null
         if (requested == 0 && query.isNotBlank()) delay(320)
         try {
             val page = GiphyCatalog.page(query, requested)
@@ -107,8 +108,8 @@ private fun GiphyGrid(query: String, onSelect: (GiphyResult) -> Unit) {
             offset = null
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            failed = true
+        } catch (error: Exception) {
+            failure = (error as? GifRequestFailure)?.message ?: "Couldn’t load GIFs. Retry"
         }
     }
 
@@ -124,7 +125,7 @@ private fun GiphyGrid(query: String, onSelect: (GiphyResult) -> Unit) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                 when {
-                    failed -> TextButton(onClick = { retry++ }) { Text("Couldn’t load GIFs. Retry") }
+                    failure != null -> TextButton(onClick = { retry++ }) { Text(failure.orEmpty()) }
                     offset != null -> CircularProgressIndicator()
                     nextOffset != null -> TextButton(onClick = { offset = nextOffset }) { Text("More GIFs") }
                     items.isEmpty() -> Text("No GIFs found", color = RearvyColors.TextSecondary)

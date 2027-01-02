@@ -1,6 +1,7 @@
 package com.rearvy.android
 
 import com.rearvy.android.data.network.RearvyApiClient
+import com.rearvy.android.data.network.GifRequestFailure
 import com.rearvy.android.data.repository.RearvyRepository
 import com.rearvy.android.util.MAX_CHAT_GIF_BYTES
 import com.rearvy.android.util.isChatGif
@@ -20,6 +21,13 @@ import java.util.Base64
 import java.time.Instant
 
 class ChatGifTest {
+    @org.junit.Test fun gifFailureDistinguishesAccessQuotaAndConnectivity() {
+        assertEquals("GIF access unavailable.", GifRequestFailure(403).message)
+        assertEquals("GIF limit reached. Try later.", GifRequestFailure(429).message)
+        assertEquals("Check your connection and retry.", GifRequestFailure(null).message)
+        assertEquals("Couldn’t load GIFs. Retry", GifRequestFailure(503).message)
+    }
+
     @Test
     fun `validates the GIF container and bounds the file read`() {
         val data = Base64.getDecoder().decode(GIF_PAYLOAD)

@@ -91,12 +91,14 @@ test(
       for (const k of [
         "ALPACA_CLIENT_ID",
         "ALPACA_CLIENT_SECRET",
+        "NEXT_PUBLIC_APP_URL",
         "INTEGRATION_ENCRYPTION_KEY",
       ])
         if (old[k] === undefined) delete process.env[k];
         else process.env[k] = old[k];
     });
     process.env.ALPACA_CLIENT_ID = "client";
+    process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
     process.env.ALPACA_CLIENT_SECRET = randomUUID();
     process.env.INTEGRATION_ENCRYPTION_KEY = randomBytes(32).toString("hex");
     const token = randomUUID();

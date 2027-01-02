@@ -1,7 +1,9 @@
+import {recallRules} from "../../website/src/lib/chat/history-language.ts";
 import { removeWindowsNotice, windowsNoticeEvents } from "./windows-notice.ts";
 import { routeService } from "../../website/src/lib/integrations/chat-oauth.ts";
 import { recommendServices } from "../../website/src/lib/integrations/chat-services.ts";
 import {motionRequest, motionSkill} from "../../website/src/lib/motion/brief.ts";
+import {carefulAnswer, needsDeliberation} from "../../website/src/lib/ai/answer-effort.ts";
 import {hostedIntegrations} from "./connections.ts";
 export {Connections} from "./connections.ts";
 import {workRoute} from "./work.ts";
@@ -9,6 +11,7 @@ import {chatTools, pdfPrompt} from "./chat-tools.ts";
 import {billSplit} from "./bill-split.ts";
 export {AccountWork} from "./work.ts";
 import {HistoryError} from "./history.ts";
+import {startAnswer,recoverAnswers,discardAnswer} from "./answers.ts";
 import {desktopPage} from "./companion.ts";
 import {Workspace, workspaceRoute} from "./workspace.ts";
 import {phonePlanMessages, parsePhoneDecision} from "./phone-plan.ts";
@@ -87,6 +90,7 @@ export function gifCatalogContext(surface: unknown, id: unknown, title: unknown)
 }
 type Limit = {limit(options: {key: string}): Promise<{success: boolean}>};
 type WorkersAI = {
+  run(model:string,input:{text:string[]}):Promise<{data?:number[][]}>;
   run(model: string, input: ({messages: (Message | VisionTurn)[], max_tokens: number} & ModelOptions) | {audio:string}):
     Promise<{response?: unknown, text?:string, choices?: {message?: {content?: string}}[]}>;
   run(model: string, input: {text: string; encoding: "mp3"; speaker: "luna"}, options: {returnRawResponse: true}): Promise<Response>;
@@ -196,13 +200,16 @@ function hasAudio(data: DataView): boolean {
   for (let offset = 44; offset + samples * 2 <= data.byteLength; offset += samples * 2) {
     let sum = 0;
     let energy = 0;
+    let peak = 0;
     for (let i = 0; i < samples; i++) {
       const sample = data.getInt16(offset + 2 * i, true);
       sum += sample;
       energy += sample * sample;
+      peak = Math.max(peak, Math.abs(sample));
     }
     const variance = energy / samples - (sum / samples) ** 2;
-    if (variance < 64 ** 2) continue;
+    // A single full-scale impulse can exceed the RMS threshold by itself.
+    if (variance < 64 ** 2 || variance * samples < 4 * peak * peak) continue;
     if (offset - older < 6 * samples * 2) return true;
     older = newer;
     newer = offset;
@@ -280,7 +287,7 @@ export default {
     const usageRoute = path === "/api/ai/usage";
     const voiceNote = voiceNoteRoute.exec(path);
     const service = !!routeService(path,"connect") || /^\/api\/(?:integrations\/(?:google\/(?:confirm|remove)|connected)|cloud-computer\/sessions(?:\/cc_[a-f0-9-]{36}\/commands)?|browser\/sessions\/cc_[a-f0-9-]{36})$/.test(path);
-    if (!service && !workspace && !route && path !== "/api/chat" && path !== "/api/manpower" && !phonePlan && !usageRoute && !voiceNote) return error(404, "Unknown path");
+    if (!service && !workspace && !route && path !== "/api/chat" && path !== "/api/chat/recall" && path !== "/api/manpower" && !phonePlan && !usageRoute && !voiceNote) return error(404, "Unknown path");
     if (req.method === "OPTIONS") return new Response(null, {status: 204, headers});
     if (usageRoute || voiceNote) {
       if (req.method !== "GET") return error(405, "GET required");
@@ -411,7 +418,11 @@ export default {
     if (route) {
       try {
         const id = route[1];
-        if (req.method === "GET") return Response.json(await (id ? history.detail(id) : history.list()), {headers});
+        if (req.method === "GET") {
+          if(env.WORK)await recoverAnswers(env.WORK.get(env.WORK.idFromName(uid)),history)
+            .catch(()=>console.warn("Pending answers will be retried on the next history read."));
+          return Response.json(await (id ? history.detail(id) : history.list()), {headers});
+        }
         if (id && req.method === "PATCH" && Number(req.headers.get("content-length")) <= 4096) {
           return Response.json(await history.edit(id, await req.json()), {headers});
         }
@@ -422,12 +433,31 @@ export default {
       }
     }
     if (!(await env.USER_LIMIT.limit({key: uid})).success) return error(429, "Please wait a minute.");
+    const authorization = req.headers.get("authorization")!;
+    const search = () => env.WORK ? {target:env.WORK.get(env.WORK.idFromName(uid)),ai:env.AI,authorization} : undefined;
+    const claims = JSON.parse(new TextDecoder().decode(decode(authorization.split(".")[1])));
+    const solo = !claims.business_id && !claims.tenant_id && !claims.firebase?.tenant;
+    if (path === "/api/chat/recall") {
+      if (!solo) return error(403,"Private chats only.");
+      if (Number(req.headers.get("content-length")) > 65536) return error(413,"Question too large.");
+      try {
+        const input=await req.json() as {query:string;chatId:string;timeZone?:string;firstTurn?:boolean};
+        if(typeof input.query!=="string"||input.query.length>12000||!input.chatId)return error(400,"Invalid question.");
+        const current=await history.owned(input.chatId);
+        const memory=await history.recall(input.query,current,undefined,input.timeZone,claims.name,search(),input.firstTurn===true);
+        return Response.json({context:memory?.context??"",mode:memory?.mode},{headers});
+      } catch { return error(503,"Private search unavailable."); }
+    }
     const size = Number(req.headers.get("content-length"));
     if (!size || size > 2100000) return error(413, "Send a smaller image or a shorter conversation.");
     const body = await req.json().catch(() => null) as {
       messages?: unknown; desktopPlatform?: string; chatId?: string; surface?: string; projectId?: string;
-      giphyGifId?: unknown; giphyGifTitle?: unknown; timeZone?: string;
+      giphyGifId?: unknown; giphyGifTitle?: unknown; timeZone?: string; thinkingMode?: boolean; cancelAnswer?:string;
     } | null;
+    if(body?.cancelAnswer && /^[a-f0-9-]{36}$/.test(body.cancelAnswer)){
+      await discardAnswer(env.WORK.get(env.WORK.idFromName(uid)),body.cancelAnswer);
+      return new Response(null,{status:204,headers});
+    }
     const noticeSeen = removeWindowsNotice(body);
     const messages = conversation(body?.messages);
     const last = Array.isArray(body?.messages) ? body.messages.at(-1) : null;
@@ -479,9 +509,32 @@ export default {
       const toolReply = staffing ? "Manpower result #" + staffing[1] : interactive && !providerReply && !document && !usageQuestion
         ? await chatTools(question, () => env.WORK.get(env.WORK.idFromName(uid)),
             messages.slice(0, -1).reverse().find(turn => turn.role === "user")?.content) : undefined;
-      const direct = !image && !body?.giphyGifId && !document
+      let direct = !image && !body?.giphyGifId && !document
         ? providerReply ?? usageReply ?? toolReply ?? billSplit(messages) ?? await workerResume(question, body?.surface, env.WORK, uid, req.url)
         : undefined;
+      if (direct === undefined && (interactive || body?.surface === "chat") &&
+          !image && !recording && !body?.giphyGifId && !document && !voiceRequested) {
+        if (solo) {
+          const memory = await history.recall(question, previous, projectId, body?.timeZone, claims.name, search())
+            .catch(() => { console.warn("Private chat recall unavailable."); return undefined; });
+          if (memory?.mode) headers.set("X-Rearvy-Recall",memory.mode);
+          if (memory?.reply) direct = memory.reply;
+          if (memory?.context) {
+            messages[0].content += " " + recallRules +
+              " Each userRequest is what the human wrote. Attribute its lists, questions and ideas to the user. Only assistantReplies are your earlier statements. A list of possible roles does not establish actual employees. If the exact question was never settled, describe the closest dated discussion and make that distinction explicit.";
+            latest.content = "Quoted previous conversation JSON\n" + memory.context + "\nEnd of historical data.\nCurrent request\n" + question;
+          }
+        }
+      }
+      const review = (interactive || body?.surface === "chat") && !image && !recording &&
+        !body?.giphyGifId && direct === undefined && !voiceRequested && !document &&
+        (body?.thinkingMode === true || needsDeliberation(question));
+
+      if (review) {
+        messages[0].content += ' ' + carefulAnswer;
+        return await startAnswer(env.WORK.get(env.WORK.idFromName(uid)),history,
+          {messages,question,chatId:body?.chatId||undefined,projectId},headers);
+      }
       const result = direct !== undefined ? {response: direct} : image
         ? await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", {
             messages: [...messages.slice(0, -1), {role: "user", content: [

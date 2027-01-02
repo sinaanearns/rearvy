@@ -66,11 +66,39 @@ function fixture(provider: Link["provider"]) {
     return Response.json({ values, rowIndex: 0, columnIndex: 0 });
   };
   return {
+    link,
     state,
     transport,
     open: () => openRoster(link, "test", "account", transport),
   };
 }
+test("disabled Google APIs identify the required service without exposing provider details", async () => {
+  const { link, transport } = fixture("google");
+  for (const service of ["drive", "sheets"]) {
+    const fail: typeof fetch = async (url, init) => {
+      if (service === "sheets" && String(url).includes("capabilities")) {
+        return transport(url, init);
+      }
+      return Response.json({
+        error: {
+          message: "private project identifier",
+          details: [{ reason: "SERVICE_DISABLED" }],
+        },
+      }, { status: 403 });
+    };
+    await assert.rejects(openRoster(link, "test", "account", fail), {
+      message: `Enable the Google ${service === "drive" ? "Drive" : "Sheets"} API in the connected app's Google Cloud project, then retry.`,
+    });
+  }
+});
+
+test("a file access denial does not suggest changing project settings", async () => {
+  const { link } = fixture("google");
+  await assert.rejects(openRoster(link, "test", "account", async () =>
+    Response.json({ error: { details: [{ reason: "PERMISSION_DENIED" }] } }, { status: 403 })
+  ), /Check the file, tab and write permission/);
+});
+
 for (const provider of ["google", "excel"] as const) {
   test(
     provider +

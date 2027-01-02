@@ -24,7 +24,7 @@ function localServerEnvironment(env) {
 }
 
 async function ensureLocalAI(env = process.env) {
-  if (env.LOCAL_AI_ENABLED !== '1') return;
+  if (env.LOCAL_AI_ENABLED !== '1' && env.REARVY_MOTION_LOCAL_AI !== '1') return;
   const config = localServerEnvironment(env);
   const ready = async () => {
     try {

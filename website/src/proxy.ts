@@ -33,5 +33,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // The authenticated export route handles its own upload limit and cache headers.
+  // Avoid buffering large video bodies a second time in the Next proxy.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/motion/exports$).*)"],
 };

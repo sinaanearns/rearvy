@@ -20,6 +20,12 @@ test('local service is private and concurrency is bounded for laptop GPU memory'
   }
 });
 
+test('motion can reuse Ollama independently of the general chat setting', async (t) => {
+  const probe = t.mock.method(global, 'fetch', async () => Response.json({ version: '0.35.0' }));
+  await ensureLocalAI({ REARVY_MOTION_LOCAL_AI: '1' });
+  assert.ok(probe.mock.callCount() > 0);
+});
+
 test('an existing Ollama service is reused', async () => {
   const originalFetch = global.fetch;
   global.fetch = async () => Response.json({ version: '0.35.0' });

@@ -10,7 +10,7 @@ const log = createServerLogger("FirebaseAuthMiddleware");
 /**
  * Middleware to verify Firebase auth token and get user
  */
-export type AuthClaims = { businessId?: unknown; role?: unknown; memberId?: unknown };
+export type AuthClaims = { businessId?: unknown; role?: unknown; memberId?: unknown; name?: unknown };
 
 export async function requireAuth(request: NextRequest): Promise<
   | { user: { uid: string; email: string | null; claims?: AuthClaims }; error: null }

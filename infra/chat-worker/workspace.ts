@@ -1,4 +1,5 @@
-import {History, HistoryError, root, validId} from "./history.ts";
+import {RecallHistory} from "./recall.ts";
+import {HistoryError, root, validId} from "./history.ts";
 
 type Body = Record<string, unknown>;
 type Fields = Record<string, {stringValue?: string, booleanValue?: boolean, timestampValue?: string}>;
@@ -13,7 +14,7 @@ export function workspaceRoute(path: string) {
   return /^\/api\/(insights\/overview|dashboard\/projects|assistant\/alerts(?:\/[\w-]{1,150})?|integrations\/(connected|claude)|knowledge(?:\/search)?|memories|audio\/transcribe)$/.test(path);
 }
 
-export class Workspace extends History {
+export class Workspace extends RecallHistory {
   private async rows(collection: string, fields: string[], limit = 100) {
     const docs = await this.query(collection, "user_id", this.uid, limit, ["user_id", ...fields]);
     return docs.map(doc => {

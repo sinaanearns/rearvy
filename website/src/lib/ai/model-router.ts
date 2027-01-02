@@ -1511,7 +1511,8 @@ export class AIProviderRouter {
 
 export const aiProviderRouter = new AIProviderRouter();
 
-function createProviderLanguageModel(providerConfig: ModelProviderConfig, modelId: string) {
+function createProviderLanguageModel(providerConfig: ModelProviderConfig, modelId: string, quality = false) {
+  const headerBudget = quality ? 90_000 : providerConfig.id === "ollama" ? 60_000 : 8_000;
   const resolvedModelId =
     providerConfig.id === "openrouter"
       ? ensureOpenRouterFreeModel(modelId)
@@ -1525,8 +1526,8 @@ function createProviderLanguageModel(providerConfig: ModelProviderConfig, modelI
     supportsStructuredOutputs: providerConfig.supportsStructuredOutputs,
     headers: providerConfig.attributionHeaders,
     fetch: providerConfig.id === "groq"
-      ? createQuotaAwareProviderFetch(8_000)
-      : createProviderFetch(providerConfig.id === "ollama" ? 60_000 : 8_000),
+      ? createQuotaAwareProviderFetch(headerBudget)
+      : createProviderFetch(headerBudget),
   });
 
   return provider.chatModel(resolvedModelId);
@@ -2683,7 +2684,7 @@ export async function resolveModelForChat(
   }
 
   return {
-    model: createProviderLanguageModel(route.provider, route.providerModel),
+    model: createProviderLanguageModel(route.provider, route.providerModel, routeOptions.routingMode === "quality"),
     decision: route.decision,
     provider: route.provider,
   };

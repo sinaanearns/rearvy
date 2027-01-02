@@ -76,7 +76,8 @@ data class ChatMessageUi(
     val voiceNote: Boolean = false,
     val userReaction: String? = null,
     val assistantReaction: String? = null,
-    val localVideo: java.io.File? = null
+    val localVideo: java.io.File? = null,
+    val staffingReviewSaved: Boolean = false
 )
 
 data class ToolCallUi(

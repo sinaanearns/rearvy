@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-type Pending = { expires: number; browser: string; integration: boolean; token?: string };
+type Pending = { renderer: string; expires: number; browser: string; integration: boolean; token?: string };
 const sessions = new Map<string, Pending>();
 const secret = () => randomBytes(32).toString("hex");
 
@@ -9,25 +9,27 @@ const secret = () => randomBytes(32).toString("hex");
 export async function POST(request: Request) {
   const host = request.headers.get("host");
   const origin = request.headers.get("origin");
-  if (!host || !/^(127\.0\.0\.1|localhost):301[01]$/.test(host) ||
+  if (!host || !/^(127\.0\.0\.1|localhost):(?:3000|301[01])$/.test(host) ||
       origin !== "http://" + host || request.headers.get("content-type") !== "application/json" ||
       Number(request.headers.get("content-length")) > 12288) return new Response(null, {status: 403});
   const data = await request.json().catch(() => null);
   const now = Date.now();
   for (const [key, item] of sessions) if (item.expires <= now) sessions.delete(key);
   const reply = (value: object) => Response.json(value, {headers: {"Cache-Control": "no-store"}});
-  if (host.startsWith("127.") && data?.action === "begin") {
+  const renderer = host.startsWith("127.") || host === "localhost:3000";
+  if (renderer && data?.action === "begin") {
     if (sessions.size >= 16) return new Response(null, {status: 429});
     const key = secret(), browser = secret();
     const integration = data.purpose === "integration";
     const ttl = integration ? 600000 : 180000;
-    sessions.set(key, {browser, integration, expires: now + ttl});
+    sessions.set(key, {renderer: host, browser, integration, expires: now + ttl});
     setTimeout(() => sessions.delete(key), ttl).unref();
     return reply({key, browser});
   }
   if (host.startsWith("localhost:") && data?.action === "complete" &&
       typeof data.token === "string" && data.token.length < 10000 && data.token.length > 0) {
     for (const item of sessions.values()) {
+      if (host !== item.renderer.replace("127.0.0.1:", "localhost:")) continue;
       if (item.browser !== data.browser || item.token) continue;
       if (item.integration !== (data.purpose === "integration")) continue;
       if (item.integration ? !/^[A-Za-z0-9_-]{43}$/.test(data.token) : data.token.length <= 100) continue;
@@ -35,9 +37,9 @@ export async function POST(request: Request) {
       return reply({ok: true});
     }
   }
-  if (host.startsWith("127.") && data?.action === "poll") {
+  if (renderer && data?.action === "poll") {
     const item = sessions.get(data.key);
-    if (item) {
+    if (item?.renderer === host) {
       if (item.token) sessions.delete(data.key);
       return reply({token: item.token ?? null});
     }

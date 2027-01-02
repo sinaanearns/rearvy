@@ -1,3 +1,4 @@
+import {currentPreferences} from "@/lib/chat/preferences";
 import { tool } from "ai";
 import { z } from "zod";
 import type { ToolContext } from "../types";
@@ -38,9 +39,11 @@ export function searchMemories(ctx: ToolContext) {
       const snapshot = await readPromptMemoryCandidates(ctx.adminDb, ctx.userId, { fresh: true });
 
       let data = snapshot.docs
+        .filter(doc => !doc.data().project_id || doc.data().project_id === ctx.projectId)
         .map((doc) => toMemoryRecord(doc.data() as Record<string, unknown>))
         .filter((memory) => memory.is_active === true);
 
+      data = currentPreferences(data);
       if (type !== "all") {
         data = data.filter((memory) => memory.memory_type === type);
       }

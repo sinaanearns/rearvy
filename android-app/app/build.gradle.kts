@@ -21,8 +21,8 @@ android {
         applicationId = "com.rearvy.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.1.53"
+        versionCode = 15
+        versionName = "0.1.60"
         buildConfigField("String", "GIPHY_API_KEY", "\"$giphyApiKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -54,7 +54,11 @@ test("dictation preload exposes dictation and authenticated computer use, and re
     }
   }
 
-  assert.deepEqual(Object.keys(exposedApi).sort(), ["computerUse", "dictation", "island", "notifications", "voicePermissions"]);
+  assert.deepEqual(Object.keys(exposedApi).sort(), ["computerUse", "dictation", "island", "notifications", "system", "voicePermissions"]);
+  assert.deepEqual(Object.keys(exposedApi.system), ["transcribeOffline"]);
+  const audio = new Uint8Array([0, 127, 255]);
+  assert.deepEqual(await exposedApi.system.transcribeOffline(audio), { ok: true });
+  assert.deepEqual(invokes.pop(), ["desktop:windows:transcribe", audio]);
   assert.deepEqual(Object.keys(exposedApi.island).sort(), ["action", "getActivities", "onActivities", "onBlur", "onComputerTask", "openPath", "setFocus"]);
   assert.deepEqual(Object.keys(exposedApi.voicePermissions).sort(), ["get", "onChange", "openAudioSettings", "openSetup", "selectMicrophone"]);
   assert.deepEqual(Object.keys(exposedApi.computerUse).sort(), ["control", "health", "logout", "onState", "start", "status"]);
@@ -234,6 +238,7 @@ for (const platform of ["darwin", "linux"]) test(`dictation preload leaves nativ
 
   try {
     require(preloadPath);
+    assert.equal(exposedApi.system, undefined);
     assert.equal(exposedApi.dictation.startWakeListening, undefined);
     assert.equal(exposedApi.dictation.stopWakeListening, undefined);
     assert.equal(exposedApi.dictation.onWakePhrase, undefined);

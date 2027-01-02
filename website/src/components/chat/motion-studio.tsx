@@ -1,9 +1,18 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { sceneEdit } from "@/lib/motion/scene-edit";
 import { brief, type Style } from "@/lib/motion/brief";
 import { themes, type Theme } from "@/lib/motion/art";
 import { register } from "@/lib/motion/register";
 import { sceneSchema, type Artwork } from "@/lib/motion/scene";
+import {
+  isSample,
+  referenceMotif,
+  storyboard,
+  wantsFilm,
+  type Board,
+} from "@/lib/motion/storyboard";
+import { reelSchema, threeMovesSpot, type Reel } from "@/lib/motion/reel";
 import { mixNarration } from "@/lib/motion/mix";
 import { Button } from "@/components/ui/button";
 
@@ -12,13 +21,18 @@ export type MotionJob = {
   session: string;
   text: string;
   files: File[];
+  revision?: { id: string; text: string };
 };
 export function MotionStudio({
   job,
   close,
+  checking,
+  submit,
 }: {
   job: MotionJob;
   close: () => void;
+  checking: boolean;
+  submit?: (body: FormData) => Promise<void>;
 }) {
   const initial = brief(job.text);
   const [settings, set] = useState({
@@ -31,14 +45,17 @@ export function MotionStudio({
       : undefined,
   );
   const [reference, setReference] = useState<File | undefined>(
-    job.files.find((f) => f !== source && /^(image|video)\//.test(f.type)),
+    (/\bthree[ -]moves\b/i.test(job.text) && !initial.edit
+      ? job.files.find((f) => /^three[- ]moves[- ]v3.*\.jpe?g$/i.test(f.name))
+      : undefined) ??
+      job.files.find((f) => f !== source && /^(image|video)\//.test(f.type)),
   );
   const [soundtrack, setSoundtrack] = useState<File | undefined>(
     job.files.find((f) => f.type.startsWith("audio/")),
   );
   const [custom, chooseCustom] = useState(true);
   const [direction, setDirection] = useState(job.text);
-  const [art, setArt] = useState<Artwork>();
+  const [art, setArt] = useState<Artwork | Reel>();
   const [speech, setSpeech] = useState("");
   const [speak, setSpeak] = useState(
     !/no (?:voice|narration)/i.test(job.text) && !soundtrack,
@@ -60,11 +77,68 @@ export function MotionStudio({
             : "Timeline");
   const bespoke = custom && !settings.edit;
   const design = bespoke ? art : undefined;
+  const localFilm = isSample(direction);
+  const [prior, setPrior] = useState<Board>();
+  const referenceSet =
+    reference && job.files.includes(reference)
+      ? [
+          reference,
+          ...job.files.filter(
+            (file) => file !== reference && file.type.startsWith("image/"),
+          ),
+        ].slice(0, 5)
+      : reference
+        ? [reference]
+        : [];
   const [style, setStyle] = useState<Style>();
+  const directed =
+    (settings.ratio || style?.ratio) === "16:9" &&
+    (wantsFilm(direction) || !!prior) &&
+    !reference?.type.startsWith("video/");
   const [error, fail] = useState("");
   const [busy, progress] = useState<number | null>(null);
   const [video, show] = useState("");
   const controller = useRef<AbortController | null>(null);
+  const applied = useRef("");
+  const directionField = useRef<HTMLTextAreaElement>(null);
+  function revise(text: string, update = text) {
+    if (art && "shots" in art && art.treatment === "directed") {
+      const snapshot = storyboard.safeParse(art);
+      if (snapshot.success) setPrior(snapshot.data);
+    }
+    update = update.split(/\nRevision:/i).at(-1) ?? update;
+    const parsed = brief(update);
+    set((s) => ({
+      ...s,
+      ...(/\d+\s*[- ]?(?:s\b|sec)/i.test(update) && !sceneEdit(update, prior)
+        ? { duration: parsed.duration }
+        : {}),
+      ...(/16:9|9:16|1:1|vertical|landscape|square|horizontal/i.test(update)
+        ? { ratio: parsed.ratio }
+        : {}),
+      ...(/\b(?:silent|mute|no audio|unmute|with audio)\b/i.test(update)
+        ? { mute: parsed.mute }
+        : {}),
+    }));
+    setDirection(text);
+    setArt(undefined);
+    show("");
+  }
+  useEffect(() => {
+    if (!job.revision || applied.current === job.revision.id || busy !== null)
+      return;
+    applied.current = job.revision.id;
+    requestAnimationFrame(() => {
+      const field = directionField.current;
+      if (!field) return;
+      field.scrollTop = field.scrollHeight;
+      field.scrollIntoView({ block: "center" });
+    });
+    revise(
+      (direction + "\nRevision: " + job.revision.text).slice(-2400),
+      job.revision.text,
+    );
+  }, [job.revision, direction, busy, art, prior]);
   const player = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -143,7 +217,10 @@ export function MotionStudio({
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-      signal,
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout("action" in payload ? 65_000 : 255_000),
+      ]),
     });
     if (!response.ok)
       throw Error(
@@ -163,18 +240,82 @@ export function MotionStudio({
         reference,
         abort.signal,
       );
+      if (localFilm) {
+        if ((settings.ratio || style!.ratio) !== "16:9")
+          throw Error("Choose landscape 16:9 for Three Moves.");
+        if (
+          reference &&
+          (!reference.type.startsWith("image/") ||
+            !image ||
+            Math.abs(image.width / image.height - 16 / 9) > 0.01)
+        )
+          throw Error(
+            "Use the 16:9 Three Moves portrait or clear the reference for a cube-only opening.",
+          );
+        const reel = threeMovesSpot(settings.duration);
+        setPrior(undefined);
+        setArt({ ...reel, portrait: image });
+        setSpeech(reel.narration);
+        return;
+      }
+      const previous =
+        design && "shots" in design && design.treatment === "directed"
+          ? storyboard.parse(design)
+          : prior;
+      const materials = directed
+        ? await Promise.all(
+            referenceSet.map(async (file) => {
+              const { analyze } = await import("@/lib/motion/render");
+              return {
+                motif: referenceMotif(file.name),
+                color:
+                  file === reference
+                    ? style!.color
+                    : (await analyze(file)).color,
+              };
+            }),
+          )
+        : undefined;
       const res = await request(
         {
           prompt: direction,
+          previous: directed ? previous : undefined,
+          materials,
+          redesign: Boolean(design || previous),
           ratio: settings.ratio || style!.ratio,
           duration: settings.duration || 30,
-          frames,
+          frames: directed ? [] : frames,
           frameCount,
         },
         abort.signal,
       );
-      const scene = sceneSchema.parse(await res.json());
+      const data = await res.json();
+      if (abort.signal.aborted) return;
+      if (data?.shots) {
+        const reel: Reel = reelSchema.parse(data);
+        const portrait = referenceSet.find(
+          (f) => referenceMotif(f.name) === "puzzle",
+        );
+        if (
+          reel.treatment === "directed" &&
+          portrait &&
+          reel.shots.some((s) => s.visual === "puzzle")
+        ) {
+          reel.portrait =
+            portrait === reference
+              ? image
+              : (await referenceFrames(portrait, abort.signal)).image;
+        }
+        setPrior(
+          reel.treatment === "directed" ? storyboard.parse(reel) : undefined,
+        );
+        setArt(reel);
+        setSpeech(reel.narration);
+        return;
+      }
+      const scene = sceneSchema.parse(data);
       if (!abort.signal.aborted) {
+        setPrior(undefined);
         setArt({
           scene: register(scene, image, settings.ratio || style!.ratio),
           image,
@@ -191,17 +332,18 @@ export function MotionStudio({
   }
   async function exportVideo() {
     const abort = new AbortController();
-    controller.current = abort;
-    progress(0);
+    // Navigation may dispose the editor while the account's upload is in flight.
+    if (!submit) controller.current = abort;
+    progress(submit ? -2 : 0);
     fail("");
     show("");
     try {
-      const { render } = await import("@/lib/motion/render");
       let mix: AudioBuffer | undefined;
+      let voice: Blob | undefined, vocals: Blob | undefined;
       if (bespoke && !settings.mute && (bed || speak)) {
         if (speak && !speech.trim())
           throw Error("Enter a script or switch off voiceover.");
-        const voice = speak
+        voice = speak
           ? await (
               await request({ action: "voice", text: speech }, abort.signal)
             ).blob()
@@ -210,13 +352,62 @@ export function MotionStudio({
           ? await fetch("/motion/rearvy-vocals.mp3", { signal: abort.signal })
           : undefined;
         if (music && !music.ok) throw Error("Backing vocals unavailable.");
-        mix = await mixNarration(
-          settings.duration || 30,
-          voice,
-          await music?.blob(),
-          soundtrack,
-        );
+        vocals = await music?.blob();
+        if (!submit)
+          mix = await mixNarration(
+            settings.duration || 30,
+            voice,
+            vocals,
+            soundtrack,
+          );
       }
+      if (submit) {
+        const body = new FormData();
+        const artwork = design && "scene" in design ? design : undefined;
+        const edit = sceneEdit(direction, prior);
+        const revised =
+          edit && design && "shots" in design
+            ? design.shots[edit.index]
+            : undefined;
+        body.set(
+          "plan",
+          JSON.stringify({
+            settings:
+              edit && revised
+                ? {
+                    ...settings,
+                    title: `Scene ${edit.index + 1} · ${revised.title} · ${settings.title}`,
+                  }
+                : settings,
+            style,
+            design: artwork
+              ? { scene: artwork.scene }
+              : design && "shots" in design
+                ? reelSchema.parse(design)
+                : theme,
+          }),
+        );
+        if (settings.edit && source) body.set("source", source);
+        if (!settings.edit && !settings.mute && soundtrack)
+          body.set("soundtrack", soundtrack);
+        if (voice) body.set("voice", voice);
+        if (vocals) body.set("vocals", vocals);
+        async function addFrame(name: string, frame: HTMLCanvasElement) {
+          const png = await new Promise<Blob | null>((resolve) =>
+            frame.toBlob(resolve, "image/png"),
+          );
+          if (!png) throw Error("Could not save a reference frame.");
+          body.set(name, png);
+        }
+        if (design && "shots" in design && design.portrait)
+          await addFrame("image", design.portrait);
+        if (artwork?.image) await addFrame("image", artwork.image);
+        for (const [i, frame] of (artwork?.samples ?? []).entries())
+          await addFrame("sample" + i, frame);
+        await submit(body);
+        return;
+      }
+      const { render } = await import("@/lib/motion/render");
       const blob = await render(
         settings,
         style!,
@@ -234,7 +425,7 @@ export function MotionStudio({
           e instanceof Error ? e.message : "Render failed. Try a shorter clip.",
         );
     } finally {
-      if (controller.current === abort) progress(null);
+      if (submit || controller.current === abort) progress(null);
     }
   }
   return (
@@ -245,7 +436,7 @@ export function MotionStudio({
           Close
         </Button>
       </div>
-      <p className="break-words">{job.text}</p>
+      <p className="break-words">{bespoke ? direction : job.text}</p>
       {settings.edit && !source && (
         <p>
           Add footage for a three-frame preview. Try a square cut with a short
@@ -300,6 +491,9 @@ export function MotionStudio({
         )}
         <label>
           Style reference · {reference?.name || "Optional image or video"}
+          {directed && referenceSet.length > 1
+            ? " + " + (referenceSet.length - 1) + " more"
+            : ""}
           <input
             className="block w-full"
             type="file"
@@ -350,49 +544,171 @@ export function MotionStudio({
             <label>
               Creative direction
               <textarea
+                ref={directionField}
                 className="w-full rounded border bg-background p-2"
                 rows={3}
                 value={direction}
                 maxLength={2400}
                 onChange={(e) => {
-                  setDirection(e.target.value);
-                  setArt(undefined);
+                  revise(e.target.value);
                 }}
               />
             </label>
-            <p className="text-muted-foreground">
-              Design sends your brief and up to five reduced reference frames to
-              Rearvy’s vision provider. Export sends the script for speech if
-              enabled.
-            </p>
+            {localFilm ? (
+              <p className="text-muted-foreground">
+                Three Moves uses the local illustrated storyboard. Attach the
+                Three Moves V3 JPEG to include the figures. Mute keeps the
+                export silent.
+              </p>
+            ) : directed ? (
+              <p className="text-muted-foreground">
+                Rearvy chooses scenes and motion from your brief and the five
+                illustrated styles. The planner receives your text, prior
+                storyboard and reference colors and motifs. Images stay local
+                during planning.
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                Design sends your brief and up to five reduced reference frames
+                to Rearvy’s vision provider. Export sends the script for speech
+                if enabled.
+              </p>
+            )}
             <Button disabled={!style || !direction.trim()} onClick={generate}>
-              {design ? "Redesign" : "Design animation"}
+              {design
+                ? localFilm
+                  ? "Reset storyboard"
+                  : "Redesign"
+                : "Design animation"}
             </Button>
             {design && (
               <>
-                <p>
-                  {design.scene.description} · {design.scene.layers.length}{" "}
-                  layers
-                </p>
-                {design.scene.layers.map((l, index) =>
-                  l.kind === "text" ? (
-                    <label key={index}>
-                      On-screen text
-                      <input
-                        className="w-full rounded border bg-background p-2"
-                        maxLength={120}
-                        value={l.text ?? ""}
-                        onChange={(e) => {
-                          const layers = design.scene.layers.slice();
-                          layers[index] = { ...l, text: e.target.value };
-                          setArt({
-                            ...design,
-                            scene: { ...design.scene, layers },
-                          });
-                        }}
-                      />
-                    </label>
-                  ) : null,
+                {"shots" in design ? (
+                  design.shots.map((shot, index) => (
+                    <details key={index}>
+                      <summary>
+                        {index + 1}. {shot.title}{" "}
+                        {"visual" in shot
+                          ? " · " +
+                            shot.visual +
+                            " · " +
+                            Number(
+                              (
+                                (shot.seconds * (settings.duration || 30)) /
+                                design.shots.reduce(
+                                  (sum, item) =>
+                                    sum +
+                                    ("seconds" in item ? item.seconds : 0),
+                                  0,
+                                )
+                              ).toFixed(2),
+                            ) +
+                            "s"
+                          : ""}
+                      </summary>
+                      {[shot.title, ...shot.rows]
+                        .slice(
+                          0,
+                          "visual" in shot
+                            ? shot.visual === "panels" ||
+                              shot.visual === "laptop"
+                              ? 3
+                              : shot.visual === "flow"
+                                ? 4
+                                : shot.visual === "drawing" ||
+                                    shot.visual === "puzzle"
+                                  ? 1
+                                  : 2
+                            : !design.treatment
+                              ? 4
+                              : index === 0 || shot.view === "checklist"
+                                ? 1
+                                : shot.view === "calendar"
+                                  ? 2
+                                  : 3,
+                        )
+                        .map((value, line) => (
+                          <input
+                            key={line}
+                            className="w-full rounded border bg-background p-2"
+                            aria-label={`Scene ${index + 1} ${line ? "line " + line : "title"}`}
+                            maxLength={"visual" in shot ? 96 : 42}
+                            value={value}
+                            onChange={(e) => {
+                              if (design.treatment === "directed") {
+                                const value = e.target.value;
+                                const shots = design.shots.slice();
+                                const current = shots[index];
+                                const rows = current.rows.slice();
+                                if (line) rows[line - 1] = value;
+                                const art =
+                                  current.art && !line
+                                    ? {
+                                        ...current.art,
+                                        layers: current.art.layers.map((l) =>
+                                          l.kind === "text" &&
+                                          l.text === current.title
+                                            ? { ...l, text: value }
+                                            : l,
+                                        ),
+                                      }
+                                    : current.art;
+                                shots[index] = {
+                                  ...current,
+                                  art,
+                                  rows,
+                                  title: line ? current.title : value,
+                                };
+                                setArt({ ...design, shots });
+                                return;
+                              }
+                              const shots = design.shots.slice();
+                              const rows = shot.rows.slice();
+                              if (line) rows[line - 1] = e.target.value;
+                              shots[index] = {
+                                ...shot,
+                                rows,
+                                title: line ? shot.title : e.target.value,
+                              };
+                              const brand =
+                                design.treatment &&
+                                shot.view === "finish" &&
+                                !line
+                                  ? e.target.value.slice(0, 28)
+                                  : design.brand;
+                              setArt({ ...design, shots, brand });
+                            }}
+                          />
+                        ))}
+                    </details>
+                  ))
+                ) : (
+                  <>
+                    <p>
+                      {design.scene.description} · {design.scene.layers.length}{" "}
+                      layers
+                    </p>
+                    {design.scene.layers.map((l, index) =>
+                      l.kind === "text" ? (
+                        <label key={index}>
+                          On-screen text
+                          <input
+                            className="w-full rounded border bg-background p-2"
+                            maxLength={120}
+                            value={l.text ?? ""}
+                            onChange={(e) => {
+                              const layers = design.scene.layers.slice();
+                              layers[index] = { ...l, text: e.target.value };
+                              setArt({
+                                ...design,
+                                scene: { ...design.scene, layers },
+                              });
+                            }}
+                          />
+                        </label>
+                      ) : null,
+                    )}
+                  </>
                 )}
                 {!settings.mute && (
                   <>
@@ -550,19 +866,29 @@ export function MotionStudio({
           </label>
         )}
         <p>
-          Local export · Auto uses up to 30 seconds. Download before leaving
-          this chat.
+          {checking
+            ? "Checking background rendering…"
+            : submit
+              ? "Background export · Wait until your video is queued before closing Rearvy."
+              : "In-chat export · Keep this chat open until you download the MP4."}{" "}
+          Auto uses up to 30 seconds.
         </p>
         <Button
           disabled={
-            !style || (settings.edit && !source) || (bespoke && !design)
+            checking ||
+            !style ||
+            (settings.edit && !source) ||
+            (bespoke && !design)
           }
           onClick={exportVideo}
         >
           Render MP4
         </Button>
       </fieldset>
-      {busy !== null && (
+      {busy === -2 && (
+        <p role="status">Preparing export. Keep Rearvy open until queued…</p>
+      )}
+      {busy !== null && busy !== -2 && (
         <Button variant="outline" onClick={() => controller.current?.abort()}>
           Cancel · {busy === -1 ? "Designing" : busy + "%"}
         </Button>

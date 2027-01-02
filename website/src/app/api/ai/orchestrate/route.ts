@@ -1,3 +1,4 @@
+import { createProgressReporter } from "@/lib/ai/execution/progress";
 import { requireAuth } from "@/lib/firebase/middleware";
 import {
   cancelNativeExecution,
@@ -55,6 +56,7 @@ function emitExecutionEvents(
   controller: ReadableStreamDefaultController,
   result: ExecutionResult,
   fallbackTaskId: string | null,
+  report: ReturnType<typeof createProgressReporter>,
 ) {
   const serialized = serializeExecutionResult(result);
   const taskId = executionTaskId(result, fallbackTaskId);
@@ -65,36 +67,8 @@ function emitExecutionEvents(
     ["failed", "blocked"].includes(step.status),
   ).length;
 
-  if (result.plan) {
-    sendSSE(controller, "plan_generated", {
-      plan: result.plan,
-      task_id: taskId,
-    });
-  }
-
-  for (const step of result.steps) {
-    if (step.status === "running") {
-      sendSSE(controller, "step_started", {
-        step_id: step.id,
-        step_name: step.name,
-        task_id: taskId,
-      });
-    } else if (step.status === "succeeded") {
-      sendSSE(controller, "step_done", {
-        step_id: step.id,
-        step_name: step.name,
-        result: step.result,
-        task_id: taskId,
-      });
-    } else if (["failed", "blocked"].includes(step.status)) {
-      sendSSE(controller, "step_failed", {
-        step_id: step.id,
-        step_name: step.name,
-        error: step.error || "The execution step failed.",
-        task_id: taskId,
-      });
-    }
-  }
+  if (result.plan) report(taskId, { plan: result.plan });
+  for (const step of result.steps) report(taskId, { step });
 
   if (result.needsApproval) {
     sendSSE(controller, "approval_required", {
@@ -198,11 +172,13 @@ export async function POST(req: NextRequest) {
 
   const stream = new ReadableStream({
     async start(controller) {
+      const onProgress = createProgressReporter((name, data) => sendSSE(controller, name, data));
       try {
         let result: ExecutionResult;
 
         if (action === "start") {
           const context: ExecutionContext = {
+            onProgress,
             userId,
             chatId,
             projectId,
@@ -225,11 +201,12 @@ export async function POST(req: NextRequest) {
         } else if (action === "approve") {
           result = await resumeNativeExecution(
             taskId!,
-            { userId, isDesktopApp },
+            { userId, isDesktopApp, onProgress },
             { approve: true },
           );
         } else if (action === "resume") {
           result = await recoverNativeExecution(taskId!, {
+            onProgress,
             userId,
             isDesktopApp,
           });
@@ -237,16 +214,16 @@ export async function POST(req: NextRequest) {
           result = await cancelNativeExecution(taskId!, userId);
         }
 
-        emitExecutionEvents(controller, result, taskId);
+        if (controller.desiredSize !== null) emitExecutionEvents(controller, result, taskId, onProgress);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         log.error("Shared orchestration execution failed:", error);
-        sendSSE(controller, "orchestration_error", {
+        if (controller.desiredSize !== null) sendSSE(controller, "orchestration_error", {
           task_id: taskId ?? "",
           error: message,
         });
       } finally {
-        controller.close();
+        if (controller.desiredSize !== null) controller.close();
       }
     },
   });

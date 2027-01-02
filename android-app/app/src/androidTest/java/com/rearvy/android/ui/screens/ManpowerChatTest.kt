@@ -75,10 +75,12 @@ class ManpowerChatTest {
             val preview=response(before)
             if(preview["confirm"]?.jsonPrimitive?.boolean!=true)return preview
             val count=vm.uiState.value.messages.size
-            val button = hasText("Confirm changes")
+            val reviewId = checkNotNull(staffingResult(vm.uiState.value.messages.last().text))
+            val button = hasTestTag("staffing-confirm-$reviewId") and hasText("Confirm changes")
             ui.waitUntil(30000) { ui.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
-            ui.onAllNodes(button)[0].performClick()
+            ui.onNode(button).performClick()
             val result=response(count)
+            ui.onNode(button).assertDoesNotExist()
             assertFalse(result.getValue("confirm").jsonPrimitive.boolean)
             return result
         }

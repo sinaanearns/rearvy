@@ -47,6 +47,9 @@ export class DocumentRef {
   get path() {
     return `${this.collectionName}/${this.id}`;
   }
+  collection(name: string) {
+    return new CollectionRef(this.db, this.path + "/" + name);
+  }
   async get() {
     return new Snapshot(this.id, this.db.peek(this.path)?.data, this);
   }
@@ -66,7 +69,8 @@ class Query {
     readonly collectionName: string,
     private readonly filters: Filter[] = [],
     private readonly orderField: { field: string; direction: string } | null = null,
-    private readonly max: number | null = null
+    private readonly max: number | null = null,
+    private readonly afterId: string | null = null
   ) {}
   where(field: string, op: string, value: unknown) {
     return new Query(
@@ -74,14 +78,18 @@ class Query {
       this.collectionName,
       [...this.filters, { field, op, value }],
       this.orderField,
-      this.max
+      this.max,
+      this.afterId
     );
   }
   orderBy(field: string, direction = "asc") {
-    return new Query(this.db, this.collectionName, this.filters, { field, direction }, this.max);
+    return new Query(this.db, this.collectionName, this.filters, { field, direction }, this.max, this.afterId);
   }
   limit(value: number) {
-    return new Query(this.db, this.collectionName, this.filters, this.orderField, value);
+    return new Query(this.db, this.collectionName, this.filters, this.orderField, value, this.afterId);
+  }
+  startAfter(snapshot: Snapshot) {
+    return new Query(this.db, this.collectionName, this.filters, this.orderField, this.max, snapshot.id);
   }
   matches(data: Stored) {
     return this.filters.every(({ field, op, value }) => {
@@ -125,6 +133,11 @@ class Query {
         const right = String(b.data[field] ?? "");
         return direction === "desc" ? right.localeCompare(left) : left.localeCompare(right);
       });
+    }
+    if (this.afterId !== null) {
+      const cursor = rows.findIndex(([id]) => id === this.afterId);
+      if (cursor < 0) throw Error("Invalid query cursor");
+      rows = rows.slice(cursor + 1);
     }
     return this.max === null ? rows : rows.slice(0, this.max);
   }

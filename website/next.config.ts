@@ -213,6 +213,11 @@ const nextConfig: NextConfig = {
     ],
   },
   outputFileTracingIncludes: {
+    "/api/motion/exports": [
+      "scripts/motion-renderer.cjs",
+      "scripts/motion-publish.cjs",
+      "scripts/generated/motion-renderer.js",
+    ],
     "*": [
       "node_modules/jose/dist/browser/**/*",
       "node_modules/jsonwebtoken/node_modules/semver/**/*",

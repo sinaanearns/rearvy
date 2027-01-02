@@ -48,6 +48,8 @@ import {
 const log = createServerLogger("Execution:Brain");
 
 export interface ExecutionContext {
+  /** Request-local observer. Never persisted or supplied to tools. */
+  onProgress?: (taskId: string, event: { plan: OrchestratorPlan } | { step: ExecutionStepResult }) => void;
   userId: string;
   projectId?: string | null;
   chatId?: string | null;
@@ -465,7 +467,7 @@ async function executeWithPlan(
 
     return executeNativeTask(
       claim.task,
-      { userId: ctx.userId, isDesktopApp: ctx.isDesktopApp },
+      ctx,
       claim.leaseToken,
     );
   } catch (error) {
@@ -590,7 +592,7 @@ export async function getNativeExecution(
  */
 export async function resumeNativeExecution(
   executionId: string,
-  ctx: Pick<ExecutionContext, "userId" | "isDesktopApp">,
+  ctx: Pick<ExecutionContext, "userId" | "isDesktopApp" | "onProgress">,
   options: { approve?: boolean } = {},
 ): Promise<ExecutionResult> {
   const task = await taskStore.getTask(executionId, ctx.userId);
@@ -627,14 +629,14 @@ export async function resumeNativeExecution(
 /** Recovers a native run after its lease expires without approving a new action. */
 export async function recoverNativeExecution(
   executionId: string,
-  ctx: Pick<ExecutionContext, "userId" | "isDesktopApp">,
+  ctx: Pick<ExecutionContext, "userId" | "isDesktopApp" | "onProgress">,
 ): Promise<ExecutionResult> {
   return resumeNativeExecution(executionId, ctx, { approve: false });
 }
 
 async function executeNativeTask(
   task: OrchestratorTask,
-  ctx: Pick<ExecutionContext, "userId" | "isDesktopApp">,
+  ctx: Pick<ExecutionContext, "userId" | "isDesktopApp" | "onProgress">,
   leaseToken: string,
 ): Promise<ExecutionResult> {
   if (!task.plan) {
@@ -719,6 +721,7 @@ async function executeNativeTask(
       })),
     };
 
+    ctx.onProgress?.(task.id, { plan });
     const executedSteps: ExecutionStepResult[] = [];
     const completedSteps = new Map<string, ExecutionStepResult["status"]>();
     const stepResults = new Map<string, unknown>();
@@ -850,6 +853,8 @@ async function executeNativeTask(
         leaseToken,
       });
 
+      ctx.onProgress?.(task.id, { step: executedSteps[executedSteps.length - 1] });
+
       try {
         const dependentResearchSources =
           step.type === "llm_reasoning" || step.type === "data_analysis"
@@ -964,6 +969,7 @@ async function executeNativeTask(
           leaseToken,
         });
       }
+      ctx.onProgress?.(task.id, { step: executedSteps[executedSteps.length - 1] });
     }
 
     await ensureLease();

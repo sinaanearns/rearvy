@@ -126,6 +126,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private val recentChats = RecentChatCache()
     private val configStore = container.configStore
     private var streamJob: Job? = null
+    private var backgroundAnswer: String? = null
     private var knowledgeJob: Job? = null
     private var sidebarJob: Job? = null
     private var chatLoadJob: Job? = null
@@ -250,7 +251,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun openChat(chatId: String) {
         cancelDictation()
-        stopStreaming()
+        detachStream()
         knowledgeJob?.cancel()
         chatLoadJob?.cancel()
         attachmentDraftJob?.cancel()
@@ -310,7 +311,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun startNewChat(projectId: String? = null) {
         cancelDictation()
-        stopStreaming()
+        detachStream()
         knowledgeJob?.cancel()
         chatLoadJob?.cancel()
         attachmentDraftJob?.cancel()
@@ -541,6 +542,24 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun stopStreaming() {
+        val run = backgroundAnswer
+        val scope = currentSidebarScope()
+        detachStream()
+        if (run != null && scope != null) viewModelScope.launch {
+            try {
+                container.apiClient.cancelAnswer(run)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (currentSidebarScope() == scope) _uiState.update {
+                    it.copy(statusNotice = "Could not confirm cancellation. The answer may still appear in history.")
+                }
+            }
+        }
+    }
+
+    private fun detachStream() {
+        backgroundAnswer = null
         streamJob?.cancel()
         streamJob = null
         _uiState.update { state ->
@@ -651,6 +670,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
 
+        backgroundAnswer = null
         streamJob = viewModelScope.launch {
             if (staffing) {
                 try {
@@ -661,8 +681,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         }) }
                     }
                     if (currentSidebarScope() != scope) return@launch
+                    // The API has committed the review even if the following chat stream fails.
+                    val savedReview = Regex("""(?:/(?:manpower|staffing)\s+)?confirm(?:\s+([\w-]+))?""", RegexOption.IGNORE_CASE)
+                        .matchEntire(effectiveText.trim())?.let { it.groups[1]?.value ?: previousResult }
                     _uiState.update { current -> current.copy(messages = current.messages.map {
-                        if (it.id == assistantMsgId) it.copy(text = "", paceMariaReply = false) else it
+                        when {
+                            it.id == assistantMsgId -> it.copy(text = "", paceMariaReply = false)
+                            savedReview != null && staffingResult(it.text) == savedReview -> it.copy(staffingReviewSaved = true)
+                            else -> it
+                        }
                     }) }
                 } catch (e: CancellationException) {
                     throw e
@@ -788,6 +815,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }
 
             var receivedStart = false
+            val owner = coroutineContext[Job]
             repository.streamChat(
                 chatId = state.activeChatId,
                 projectId = state.activeProjectId,
@@ -805,7 +833,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 giphyGifOnly = effectiveText.isEmpty() && replyQuote == null,
                 giphyGifTitle = giphyGif?.title,
                 mariaFamiliarity = familiarity.wireValue,
-                historyReactions = historyReactions
+                historyReactions = historyReactions,
+                onBackgroundAnswer = { id ->
+                    viewModelScope.launch {
+                        if (streamJob === owner && owner?.isActive == true && currentSidebarScope() == scope) {
+                            backgroundAnswer = id
+                        }
+                    }
+                }
             ).collect { event ->
                 when (event) {
                     is ChatStreamEvent.Started -> {

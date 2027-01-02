@@ -23,6 +23,15 @@ function makeContext(
   };
 }
 
+test("private identity reaches every prompt mode and profile names alone never identify a shared chat sender", () => {
+  for (const responseMode of ["fast", "deep", "compact"] as const) {
+    const context = makeContext({profile:{full_name:"Profile Name"}});
+    assert.doesNotMatch(buildSystemPrompt({context,responseMode}),/Profile Name/);
+    const privatePrompt = buildSystemPrompt({context:{...context,personalName:"Priya"},responseMode});
+    assert.match(privatePrompt,/signed-in user's name is "Priya"/);
+  }
+});
+
 test("all chat modes learn volunteered context without requiring a profile interview", () => {
   for (const responseMode of ["fast", "deep", "compact"] as const) {
     const prompt = buildSystemPrompt({ context: makeContext(), responseMode });

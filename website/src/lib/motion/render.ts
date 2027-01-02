@@ -12,6 +12,10 @@ import {
 } from "mediabunny";
 import { rhythm, type Brief, type Style } from "./brief";
 import { drawScene, type Artwork } from "./scene";
+import { drawReel } from "./draw-reel";
+import { shotTimes } from "./storyboard";
+import { drawIllustrated } from "./illustrated";
+import type { Reel } from "./reel";
 import { paint, type Theme } from "./art";
 
 const input = (file: Blob) =>
@@ -101,7 +105,7 @@ export async function analyze(file: File): Promise<Style> {
 export async function render(
   b: Brief,
   style: Style,
-  theme: Theme | Artwork,
+  theme: Theme | Artwork | Reel,
   source: File | undefined,
   signal: AbortSignal,
   progress: (n: number) => void,
@@ -139,8 +143,13 @@ export async function render(
         ? aspect(await track.getDisplayWidth(), await track.getDisplayHeight())
         : style.ratio);
     const canvas = document.createElement("canvas");
-    const w = (canvas.width = ratio === "16:9" ? 1920 : 1080);
-    const h = (canvas.height = ratio === "9:16" ? 1920 : 1080);
+    const opener =
+      ratio === "16:9" &&
+      typeof theme === "object" &&
+      "shots" in theme &&
+      theme.treatment === "opener";
+    const w = (canvas.width = opener ? 1440 : ratio === "16:9" ? 1920 : 1080);
+    const h = (canvas.height = opener ? 810 : ratio === "9:16" ? 1920 : 1080);
     const c = canvas.getContext("2d", { alpha: false })!;
     const video = new CanvasSource(canvas, {
       codec: "avc",
@@ -269,14 +278,18 @@ function compose(
   c: CanvasRenderingContext2D,
   b: Brief,
   style: Style,
-  theme: Theme | Artwork,
+  theme: Theme | Artwork | Reel,
   phase: number,
   i: number,
   count: number,
   media?: HTMLCanvasElement | OffscreenCanvas,
 ) {
-  if (typeof theme === "object" && !media) drawScene(c, theme, phase, b.loop);
-  else
+  if (typeof theme === "object" && !media) {
+    if ("shots" in theme && theme.treatment && c.canvas.width > c.canvas.height)
+      drawIllustrated(c, theme, i, count, b.loop);
+    else if ("shots" in theme) drawReel(c, theme, phase, b.loop);
+    else drawScene(c, theme, phase, b.loop);
+  } else
     paint(
       c,
       b,
@@ -316,7 +329,7 @@ export async function preview(
   dest: HTMLCanvasElement,
   b: Brief,
   style: Style,
-  theme: Theme | Artwork,
+  theme: Theme | Artwork | Reel,
   source: File | undefined,
   signal: AbortSignal,
 ) {
@@ -343,10 +356,22 @@ export async function preview(
     strip.width = 1440;
     strip.height = Math.round((480 * tile.height) / tile.width);
     const ctx = strip.getContext("2d")!;
-    for (const [i, t] of (track
+    const times = track
       ? [Math.min(0.15, 1 / length), 0.5, 0.85]
-      : [0.04, 0.36, 0.61, 0.81]
-    ).entries()) {
+      : typeof theme === "object" && "shots" in theme
+        ? theme.treatment === "directed"
+          ? shotTimes(theme.shots).map((s) => s.preview)
+          : theme.treatment === "opener"
+            ? [0, 0.24, 0.52, 0.88]
+            : theme.shots.map((_, i) =>
+                theme.treatment === "illustrated"
+                  ? (4 * i + (i === theme.shots.length - 1 ? 4.6 : 3.44)) /
+                    (4 * theme.shots.length + 1)
+                  : (i + 0.8) / theme.shots.length,
+              )
+        : [0.04, 0.36, 0.61, 0.81];
+    const width = strip.width / times.length;
+    for (const [i, t] of times.entries()) {
       signal.throwIfAborted();
       const frame = await sink?.getCanvas(start + t * length);
       if (sink && !frame)
@@ -361,13 +386,12 @@ export async function preview(
         Math.round(length * 30),
         frame?.canvas,
       );
-      const width = track ? 480 : 360;
       const height = (width * tile.height) / tile.width;
       ctx.drawImage(tile, i * width, 0, width, height);
     }
     signal.throwIfAborted();
     dest.width = strip.width;
-    dest.height = track ? strip.height : Math.round(strip.height * 0.75);
+    dest.height = Math.round((width * tile.height) / tile.width);
     dest.getContext("2d")!.drawImage(strip, 0, 0);
   } finally {
     file?.dispose();

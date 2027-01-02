@@ -11,6 +11,30 @@ function request(host: string, body: object, origin = "http://" + host) {
 const renderer = "127.0.0.1:3010";
 const browser = "localhost:3010";
 
+test("localhost:3000 desktop handoff is bound to that host and consumed once", async () => {
+  const host = "localhost:3000";
+  const {key, browser: challenge} = await (await request(host, {action:"begin"})).json();
+  const complete = {action:"complete", browser:challenge, token:"x".repeat(300)};
+  const poll = {action:"poll",key};
+  assert.equal((await request(browser,complete)).status,404);
+  assert.equal((await request(host,complete)).status,200);
+  assert.equal((await request("127.0.0.1:3000",poll)).status,404);
+  assert.equal((await (await request(host,poll)).json()).token,complete.token);
+  assert.equal((await request(host,poll)).status,404);
+});
+
+test("desktop Google sign-in uses localhost:3000 with a separate renderer origin", async () => {
+  const app = "127.0.0.1:3000";
+  const web = "localhost:3000";
+  const {key, browser: challenge} = await (await request(app, {action:"begin"})).json();
+  const complete = {action:"complete", browser:challenge, token:"x".repeat(300)};
+  assert.equal((await request(web,complete,"http://" + app)).status,403);
+  assert.equal((await request("localhost:3002",complete)).status,403);
+  assert.equal((await request(web,complete)).status,200);
+  assert.equal((await (await request(app,{action:"poll",key})).json()).token,complete.token);
+  assert.equal((await request(app,{action:"poll",key})).status,404);
+});
+
 test("Google sign-in needs both halves of the handoff and the token can be read once", async () => {
   const {key, browser: challenge} = await (await request(renderer, {action:"begin"})).json();
   assert.notEqual(key,challenge);
