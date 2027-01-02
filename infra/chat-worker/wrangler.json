@@ -8,6 +8,8 @@
     "binding": "AI"
   },
   "ratelimits": [
+    { "name": "STAFFING_LIMIT", "namespace_id": "74252", "simple": { "limit": 450, "period": 60 } },
+    { "name": "STAFFING_IP_LIMIT", "namespace_id": "74253", "simple": { "limit": 900, "period": 60 } },
     {
       "name": "USER_LIMIT",
       "namespace_id": "74250",
@@ -23,13 +25,26 @@
         "limit": 40,
         "period": 60
       }
+    },
+    {
+      "name": "SESSION_LIMIT",
+      "namespace_id": "74257",
+      "simple": {
+        "limit": 3,
+        "period": 60
+      }
     }
   ],
   "durable_objects": {
     "bindings": [
+      { "name": "STAFFING_RELAY", "class_name": "StaffingRelay" },
       {
         "name": "WORK",
         "class_name": "AccountWork"
+      },
+      {
+        "name": "CONNECTIONS",
+        "class_name": "Connections"
       }
     ]
   },
@@ -39,6 +54,13 @@
       "new_sqlite_classes": [
         "AccountWork"
       ]
-    }
+    },
+    {
+      "tag": "connections-v1",
+      "new_sqlite_classes": [
+        "Connections"
+      ]
+    },
+    { "tag": "staffing-relay-v1", "new_sqlite_classes": ["StaffingRelay"] }
   ]
 }

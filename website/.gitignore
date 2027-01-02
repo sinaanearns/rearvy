@@ -19,3 +19,4 @@ youtube-cookies.txt
 .env*
 
 !.env.example
+scripts/generated/staffing-host.cjs

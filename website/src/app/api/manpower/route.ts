@@ -42,6 +42,12 @@ export async function POST(req: NextRequest) {
     result.headers.set("Cache-Control", "private, no-store");
     return result;
   } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === 8) {
+      return Response.json(
+        { error: "Staffing storage quota exhausted. Check your last result before retrying later." },
+        { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "900" } },
+      );
+    }
     const invalid = error instanceof ZodError || error instanceof SyntaxError;
     const known = error instanceof StaffingError;
     if (!invalid && !known)
