@@ -10,6 +10,8 @@ import {workRoute} from "./work.ts";
 import {chatTools, pdfPrompt} from "./chat-tools.ts";
 import {billSplit} from "./bill-split.ts";
 export {AccountWork} from "./work.ts";
+export {StaffingRelay} from "./staffing-relay.ts";
+import {validHost} from "./staffing-relay.ts";
 import {HistoryError} from "./history.ts";
 import {startAnswer,recoverAnswers,discardAnswer} from "./answers.ts";
 import {desktopPage} from "./companion.ts";
@@ -97,6 +99,8 @@ type WorkersAI = {
 };
 type Env = {
   STAFFING_ORIGIN?: string;
+  STAFFING_HOST_SHA256?: string;
+  STAFFING_RELAY?: Env["WORK"];
   STAFFING_LIMIT?: Limit;
   STAFFING_IP_LIMIT?: Limit;
   CONNECTIONS: Env["WORK"];
@@ -240,6 +244,11 @@ export default {
   async fetch(req: Request, env: Env) {
     const origin = req.headers.get("origin");
     const url=new URL(req.url);
+    const relay = env.STAFFING_RELAY;
+    if (url.pathname === "/internal/staffing-host") {
+      if (!relay || !await validHost(req, env.STAFFING_HOST_SHA256)) return new Response(null,{status:403});
+      return relay.get(relay.idFromName("staffing")).fetch(new Request("https://relay/connect",{headers:{Upgrade:"websocket"}}));
+    }
     if(routeService(url.pathname,"callback")) {
       const state=url.searchParams.get("state")||"";
       if(req.method!=="GET" || !/^[a-f0-9]{64}\.[a-zA-Z0-9_-]{43}$/.test(state) || !url.searchParams.get("code"))
@@ -299,16 +308,18 @@ export default {
     if (!uid) return error(401, "Please sign in again.");
     if (path === "/api/manpower") {
       const service = env.STAFFING_ORIGIN;
-      if (!service || !/^https:\/\/[a-z0-9.-]+$/i.test(service) || service === url.origin)
+      if (service ? !/^https:\/\/[a-z0-9.-]+$/i.test(service) || service === url.origin : !relay || !env.STAFFING_HOST_SHA256)
         return error(503, "The staffing service is not connected to hosted chat yet.");
       const length = Number(req.headers.get("content-length"));
       if (!length || length > 15 * 1024 * 1024 + 65000) return error(413, "Attach one file up to 15 MB per upload.");
       if (!(await (env.STAFFING_LIMIT ?? env.USER_LIMIT).limit({key: uid + ":staffing"})).success) return error(429, "Please wait a minute.");
       try {
-        const response = await fetch(service + path, {
-          method: "POST", redirect: "error", body: await req.arrayBuffer(),
+        const request = new Request((service || "https://relay") + path, {
+          method: "POST", redirect: "manual", body: await req.arrayBuffer(),
           headers: {Authorization: req.headers.get("authorization")!, "Content-Type": req.headers.get("content-type") || "application/json"}
         });
+        const response = service ? await fetch(request) : await relay!.get(relay!.idFromName("staffing")).fetch(request);
+        if (response.status >= 300 && response.status < 400) return error(503, "Staffing redirect blocked.");
         for (const h of ["content-type","content-disposition","x-content-type-options"]) {
           const value = response.headers.get(h);
           if (value) headers.set(h, value);

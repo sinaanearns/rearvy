@@ -621,7 +621,9 @@ export async function staffing(
       pending,
     );
   });
-  if (linkedChanges) {
+  // Outside Next there is no request lifecycle for after(). The transaction
+  // above already queued the affected links for the host's five-minute poll.
+  if (linkedChanges && process.env.REARVY_STAFFING_HOST !== "1") {
     after(async () => {
       try {
         await Promise.allSettled(linked.map((doc) => synchronize(doc.id)));
